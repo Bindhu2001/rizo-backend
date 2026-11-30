@@ -631,7 +631,7 @@ const ProfileScreen = ({ navigation, route }) => {
         <KeyboardSafeView behavior={KEYBOARD_AVOID_BEHAVIOR} keyboardVerticalOffset={Platform.OS === 'ios' ? 20 : 0} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={[s.formScroll, { paddingBottom: scrollBottom }]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View style={[s.fieldCard, { backgroundColor: theme.card, paddingVertical: moderateScale(20) }]}>
-            <Text style={[s.pwdLabel, { color: theme.textMuted }]}>New Password</Text>
+            <Text style={[s.pwdLabel, { color: theme.textMuted }]}>New Password *</Text>
             <View style={[s.pwdInputWrap, { borderColor: theme.divider, backgroundColor: theme.bg }]}>
               <Lock color={theme.textMuted} size={18} style={{ marginRight: 8 }} />
               <TextInput
@@ -655,7 +655,7 @@ const ProfileScreen = ({ navigation, route }) => {
               </TouchableOpacity>
             </View>
 
-            <Text style={[s.pwdLabel, { color: theme.textMuted, marginTop: moderateScale(16) }]}>Confirm Password</Text>
+            <Text style={[s.pwdLabel, { color: theme.textMuted, marginTop: moderateScale(16) }]}>Confirm Password *</Text>
             <View style={[s.pwdInputWrap, { borderColor: theme.divider, backgroundColor: theme.bg }]}>
               <Lock color={theme.textMuted} size={18} style={{ marginRight: 8 }} />
               <TextInput

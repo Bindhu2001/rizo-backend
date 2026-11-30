@@ -136,7 +136,7 @@ const NewConversation = ({ onBack, onCreated }) => {
           })}
         </View>
 
-        <Text style={[s.label, { color: theme.textMuted }]}>SUBJECT</Text>
+        <Text style={[s.label, { color: theme.textMuted }]}>SUBJECT *</Text>
         <TextInput
           value={subject}
           onChangeText={setSubject}
@@ -147,7 +147,7 @@ const NewConversation = ({ onBack, onCreated }) => {
           style={[s.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
         />
 
-        <Text style={[s.label, { color: theme.textMuted }]}>DETAILS</Text>
+        <Text style={[s.label, { color: theme.textMuted }]}>DETAILS *</Text>
         <TextInput
           value={message}
           onChangeText={setMessage}

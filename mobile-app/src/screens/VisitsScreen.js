@@ -666,8 +666,8 @@ const StartVisitScreen = ({ visible, onClose, onSave, processing }) => {
             </View>
 
             <View style={[sv.formWrap, { backgroundColor: theme.card }]}>
-              <FloatInput label="Enter Company / Client you visit" value={company} onChangeText={setCompany} maxLength={30} />
-              <FloatInput label="Contact Person" value={contactPerson} onChangeText={setContactPerson} maxLength={30} />
+              <FloatInput label="Enter Company / Client you visit *" value={company} onChangeText={setCompany} maxLength={30} />
+              <FloatInput label="Contact Person *" value={contactPerson} onChangeText={setContactPerson} maxLength={30} />
               <FloatInput label="Contact Number" value={contactNo} onChangeText={setContactNo} keyboardType="phone-pad" maxLength={30} />
               <FloatInput label="Purpose" value={purpose} onChangeText={setPurpose} multiline maxLength={100} />
             </View>

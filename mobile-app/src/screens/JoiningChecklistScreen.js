@@ -253,7 +253,7 @@ const JoiningChecklistScreen = ({ navigation, route }) => {
         <Input value={form.name} onChangeText={set('name')} placeholder="Name as printed" maxLength={100} />
         <FieldLabel>Gender *</FieldLabel>
         <Select value={form.gender} options={opts(['Male', 'Female', 'Other'])} onChange={set('gender')} />
-        <FieldLabel>Valid From * (no issue date on it? choose today)</FieldLabel>
+        <FieldLabel>Valid From (no issue date on it? choose today) *</FieldLabel>
         <DateSelect value={form.validFrom} onChange={set('validFrom')} maximumDate={new Date()} />
         <FieldLabel>Valid Till (if it has one)</FieldLabel>
         <DateSelect value={form.validTill} onChange={set('validTill')} />

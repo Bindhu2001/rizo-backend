@@ -358,7 +358,7 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
           {/* Scrolls when the box doesn't fit above the keyboard (small phone / large text): Confirm stays reachable */}
           <ScrollView style={{ flexGrow: 0 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <Text style={[s.modalTitle, { color: theme.text }]}>{actionModal.type === 'APPROVE' ? 'Approve' : 'Reject'} Request</Text>
-            <Text style={[s.modalSub, { color: theme.textLight }]}>Enter remarks for {actionModal.item?.employee_name}</Text>
+            <Text style={[s.modalSub, { color: theme.textLight }]}>Enter remarks for {actionModal.item?.employee_name} *</Text>
 
             <TextInput
               style={[s.remarksInput, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, color: theme.text }]}

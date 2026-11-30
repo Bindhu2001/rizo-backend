@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, Animated, Platform, TouchableOpacity } from 'react-native';
 import { Text } from './AppText';
 import * as Network from 'expo-network';
-import { CommonActions } from '@react-navigation/native';
+import { CommonActions, StackActions } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WifiOff, Home } from 'lucide-react-native';
 import { COLORS, SHADOWS, moderateScale } from './Theme';
@@ -96,6 +96,16 @@ const OfflineBanner = ({ currentRoute, navigationRef, onBarVisibleChange }) => {
           <TouchableOpacity
             style={styles.homeButton}
             onPress={async () => {
+              // Go back to the Home that is already open: close the pages above it and switch to the Home
+              // tab. Rebuilding Home (the reset below) shows its loading screen again, slow on Android.
+              // merge keeps Main's { user }; the new `screen` param makes the tabs switch to Home.
+              const nav = navigationRef?.current;
+              const mainOpen = nav?.getRootState?.()?.routes?.some((r) => r.name === 'Main');
+              if (mainOpen) {
+                nav.dispatch(StackActions.popTo('Main', { screen: 'HomeTab' }, { merge: true }));
+                return;
+              }
+              // Home not open (should not happen after login): build it as before
               try {
                 const user = await getLoggedUser();
                 navigationRef?.current?.dispatch(

@@ -513,7 +513,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
                 : SECTION_META[actionModal.sectionKey]?.btnLabel || 'Confirm'} Request
             </Text>
             <Text style={[s.modalSub, { color: theme.textLight }]}>
-              Enter remarks for {actionModal.item?.employee_name || actionModal.item?.emp_name || 'employee'}
+              Enter remarks for {actionModal.item?.employee_name || actionModal.item?.emp_name || 'employee'} *
             </Text>
 
             <TextInput
