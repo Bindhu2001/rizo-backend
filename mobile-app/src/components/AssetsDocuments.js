@@ -8,7 +8,7 @@ import {
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
-import { Text } from './AppText';
+import { Text, iconColor } from './AppText';
 import CustomAlert from './CustomAlert';
 import PdfViewerModal from './PdfViewerModal';
 import { useTheme } from './ThemeContext';
@@ -80,7 +80,7 @@ const IconBtn = ({ Icon, label, onPress, spinning, disabled }) => {
       accessibilityLabel={label}
       hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
     >
-      {spinning ? <ActivityIndicator size="small" color={COLORS.primaryDeep} /> : <Icon color={theme.isDark ? theme.textLight : theme.textMuted} size={16} />}
+      {spinning ? <ActivityIndicator size="small" color={iconColor(COLORS.primaryDeep, theme)} /> : <Icon color={theme.isDark ? theme.textLight : theme.textMuted} size={16} />}
     </TouchableOpacity>
   );
 };
@@ -272,7 +272,7 @@ const AssetsDocuments = ({ kind }) => {
   return (
     <View style={{ flex: 1 }}>
       {rows === null ? (
-        <View style={st.center}><ActivityIndicator size="large" color={COLORS.primaryDeep} /></View>
+        <View style={st.center}><ActivityIndicator size="large" color={iconColor(COLORS.primaryDeep, theme)} /></View>
       ) : (
         <ScrollView
           contentContainerStyle={st.scroll}

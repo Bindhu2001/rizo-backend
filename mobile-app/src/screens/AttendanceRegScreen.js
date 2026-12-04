@@ -1,10 +1,10 @@
-﻿import React, { useState, useEffect, useCallback } from 'react';
+﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, StyleSheet, TouchableOpacity,
   ActivityIndicator, Modal, Platform,
   Pressable, Dimensions, Image, RefreshControl, BackHandler
 } from 'react-native';
-import { Text, TextInput } from '../components/AppText';
+import { Text, TextInput, PURPLE_SOFT_DARK, iconColor, tintBg, tintBorder, darkOnLight } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
@@ -20,6 +20,9 @@ import { API_ENDPOINTS } from '../constants/Config';
 import { format } from 'date-fns';
 import NotificationManager from '../services/NotificationManager';
 import { useFocusEffect } from '@react-navigation/native';
+import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { useWorkPeriod, calendarPeriod, monthOptions, currentPeriodMonth, outsidePeriod } from '../services/WorkPeriod';
+import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 
 const formatPunchTime = (isoOrFull) => {
   if (!isoOrFull || isoOrFull === '---') return '---';
@@ -181,7 +184,8 @@ const buildRegInfo = (reg) => {
   return { bg, color, label, applied };
 };
 
-const LogCard = ({ item, isRegularisedTab, regsForDate, onRegularise }) => {
+// preJoin: a day before the employee joined — NA, nothing to regularise (services/JoiningDate.js)
+const LogCard = ({ item, isRegularisedTab, regsForDate, onRegularise, preJoin = false }) => {
   const theme = useTheme();
   const punchInRaw = formatPunchTime(item.punch_in_time);
   const punchOutRaw = formatPunchTime(item.punch_out_time);
@@ -202,7 +206,8 @@ const LogCard = ({ item, isRegularisedTab, regsForDate, onRegularise }) => {
             <Text style={[lc.shiftText, { color: theme.textLight }]}>{item.shift ? item.shift.replace(/_/g, ' ') : 'General Shift (9:30 AM - 6:30 PM)'}</Text>
           </View>
           <View style={[lc.badgeWo, { backgroundColor: theme.cardSoft, borderColor: theme.border }]}>
-            <Text style={[lc.badgeWoText, { color: theme.textMuted }]}>{item.status || 'WO'}</Text>
+            {/* a half-day leave is SL/P, P/SL, SL/A, A/CL; a leave not yet approved adds "Pending" */}
+            <Text style={[lc.badgeWoText, { color: theme.textMuted }]}>{preJoin ? 'NA' : `${item.status || 'WO'}${item.leave_status === 'Applied' ? ' · Pending' : ''}`}</Text>
           </View>
         </View>
 
@@ -211,43 +216,44 @@ const LogCard = ({ item, isRegularisedTab, regsForDate, onRegularise }) => {
           const dir = (reg.direction || reg.type || '').toUpperCase();
           const reqTime = formatPunchTime(reg.punch_time || reg.log_time || reg.requested_time || reg.time);
 
+          // dark theme: a dark card tinted with the status colour (was the light colour)
           return (
-            <View key={idx} style={[lc.regStatusCard, { backgroundColor: bg, borderColor: color + '30' }]}>
+            <View key={idx} style={[lc.regStatusCard, { backgroundColor: theme.isDark ? color + '1F' : bg, borderColor: theme.isDark ? color + '55' : color + '30' }]}>
               <View style={lc.regStatusHeader}>
-                <View style={lc.regDirChip}>
-                  <Text style={lc.regDirChipText}>{dir === 'OUT' ? 'CHECK OUT' : 'CHECK IN'}</Text>
+                <View style={[lc.regDirChip, theme.isDark && { backgroundColor: PURPLE_SOFT_DARK }]}>
+                  <Text onPurple style={lc.regDirChipText}>{dir === 'OUT' ? 'CHECK OUT' : 'CHECK IN'}</Text>
                 </View>
-                <View style={[lc.regStatusBadge, { backgroundColor: color }]}>
-                  <Text style={lc.regStatusBadgeText} numberOfLines={1}>{label.toUpperCase()}</Text>
+                <View style={[lc.regStatusBadge, { backgroundColor: theme.isDark ? tintBg(color, theme) : darkOnLight(color, 0.18) }, theme.isDark && { borderWidth: 1, borderColor: tintBorder(color, theme) }]}>
+                  <Text onTint style={[lc.regStatusBadgeText, theme.isDark && { color }]} numberOfLines={1}>{label.toUpperCase()}</Text>
                 </View>
               </View>
 
               <View style={lc.regRow}>
-                <Text style={lc.regRowLabel}>Requested Time</Text>
-                <Text style={lc.regRowVal}>{reqTime || '—'}</Text>
+                <Text style={[lc.regRowLabel, theme.isDark && { color: theme.textMuted }]}>Requested Time</Text>
+                <Text style={[lc.regRowVal, theme.isDark && { color: theme.text }]}>{reqTime || '—'}</Text>
               </View>
               {!!reg.reason && (
                 <View style={lc.regRow}>
-                  <Text style={lc.regRowLabel}>Reason</Text>
-                  <Text style={lc.regRowVal} numberOfLines={2}>{reg.reason}</Text>
+                  <Text style={[lc.regRowLabel, theme.isDark && { color: theme.textMuted }]}>Reason</Text>
+                  <Text style={[lc.regRowVal, theme.isDark && { color: theme.text }]} numberOfLines={2}>{reg.reason}</Text>
                 </View>
               )}
               {!!reg.remarks && (
                 <View style={lc.regRow}>
-                  <Text style={lc.regRowLabel}>Remarks</Text>
-                  <Text style={lc.regRowVal} numberOfLines={3}>{reg.remarks}</Text>
+                  <Text style={[lc.regRowLabel, theme.isDark && { color: theme.textMuted }]}>Remarks</Text>
+                  <Text style={[lc.regRowVal, theme.isDark && { color: theme.text }]} numberOfLines={3}>{reg.remarks}</Text>
                 </View>
               )}
               {!!reg.authorized_approved_remarks && (
                 <View style={lc.regRow}>
-                  <Text style={lc.regRowLabel}>Approver's Remarks</Text>
-                  <Text style={lc.regRowVal} numberOfLines={3}>{reg.authorized_approved_remarks}</Text>
+                  <Text style={[lc.regRowLabel, theme.isDark && { color: theme.textMuted }]}>Approver's Remarks</Text>
+                  <Text style={[lc.regRowVal, theme.isDark && { color: theme.text }]} numberOfLines={3}>{reg.authorized_approved_remarks}</Text>
                 </View>
               )}
               {!!applied && (
                 <View style={lc.regRow}>
-                  <Text style={lc.regRowLabel}>Applied On</Text>
-                  <Text style={lc.regRowVal}>{applied}</Text>
+                  <Text style={[lc.regRowLabel, theme.isDark && { color: theme.textMuted }]}>Applied On</Text>
+                  <Text style={[lc.regRowVal, theme.isDark && { color: theme.text }]}>{applied}</Text>
                 </View>
               )}
             </View>
@@ -288,8 +294,8 @@ const LogCard = ({ item, isRegularisedTab, regsForDate, onRegularise }) => {
       // Rejected: show only REGULARISE button in Log tab (rejection visible in Regularised tab)
       if (isRejected) {
         return variant === 'secondary' ? (
-          <TouchableOpacity style={lc.regBtnActionSecondary} onPress={() => onRegularise(item, dir)}>
-            <Text style={lc.regBtnActionTextSecondary}>REGULARISE</Text>
+          <TouchableOpacity style={[lc.regBtnActionSecondary, theme.isDark && { backgroundColor: theme.cardSoft, borderColor: theme.border }]} onPress={() => onRegularise(item, dir)}>
+            <Text style={[lc.regBtnActionTextSecondary, theme.isDark && { color: theme.textLight }]}>REGULARISE</Text>
           </TouchableOpacity>
         ) : (
           <TouchableOpacity style={lc.regBtnAction} onPress={() => onRegularise(item, dir)}>
@@ -300,16 +306,16 @@ const LogCard = ({ item, isRegularisedTab, regsForDate, onRegularise }) => {
 
       // Pending / Approved: show status pill only (no re-apply button)
       return (
-        <View style={[lc.statusPill, { backgroundColor: bg, borderColor: color + '40' }]}>
+        <View style={[lc.statusPill, { backgroundColor: theme.isDark ? color + '26' : bg, borderColor: color + '40' }]}>
           <View style={[lc.statusDot, { backgroundColor: color }]} />
-          <Text style={[lc.statusPillText, { color }]} numberOfLines={1}>{label}</Text>
+          <Text onTint style={[lc.statusPillText, { color }]} numberOfLines={1}>{label}</Text>
         </View>
       );
     }
     if (variant === 'secondary') {
       return (
-        <TouchableOpacity style={lc.regBtnActionSecondary} onPress={() => onRegularise(item, dir)}>
-          <Text style={lc.regBtnActionTextSecondary}>REGULARISE</Text>
+        <TouchableOpacity style={[lc.regBtnActionSecondary, theme.isDark && { backgroundColor: theme.cardSoft, borderColor: theme.border }]} onPress={() => onRegularise(item, dir)}>
+          <Text style={[lc.regBtnActionTextSecondary, theme.isDark && { color: theme.textLight }]}>REGULARISE</Text>
         </TouchableOpacity>
       );
     }
@@ -329,10 +335,13 @@ const LogCard = ({ item, isRegularisedTab, regsForDate, onRegularise }) => {
           <Text style={[lc.shiftText, { color: theme.textLight }]} numberOfLines={2}>{item.shift ? item.shift.replace(/_/g, ' ') : 'General Shift (9:30 AM - 6:30 PM)'}</Text>
         </View>
         <View style={[lc.badgeWo, { backgroundColor: theme.cardSoft, borderColor: theme.border }]}>
-          <Text style={[lc.badgeWoText, { color: theme.textMuted }]}>{item.status || 'WO'}</Text>
+          {/* a half-day leave is SL/P, P/SL, SL/A, A/CL; a leave not yet approved adds "Pending" */}
+          <Text style={[lc.badgeWoText, { color: theme.textMuted }]}>{preJoin ? 'NA' : `${item.status || 'WO'}${item.leave_status === 'Applied' ? ' · Pending' : ''}`}</Text>
         </View>
       </View>
 
+      {/* a day before joining: only the NA badge — no punch rows, nothing to regularise */}
+      {preJoin ? null : (
       <View style={lc.punchContainer}>
         <View style={[lc.trackLine, { backgroundColor: theme.border }]} />
 
@@ -357,7 +366,7 @@ const LogCard = ({ item, isRegularisedTab, regsForDate, onRegularise }) => {
             )}
           </View>
           <View style={lc.chipCol}>
-            <View style={lc.chipBg}><Text style={lc.chipText}>Check IN</Text></View>
+            <View style={[lc.chipBg, theme.isDark && { backgroundColor: PURPLE_SOFT_DARK }]}><Text onPurple style={lc.chipText}>Check IN</Text></View>
           </View>
         </View>
 
@@ -382,10 +391,11 @@ const LogCard = ({ item, isRegularisedTab, regsForDate, onRegularise }) => {
             )}
           </View>
           <View style={lc.chipCol}>
-            <View style={lc.chipBg}><Text style={lc.chipText}>Check Out</Text></View>
+            <View style={[lc.chipBg, theme.isDark && { backgroundColor: PURPLE_SOFT_DARK }]}><Text onPurple style={lc.chipText}>Check Out</Text></View>
           </View>
         </View>
       </View>
+      )}
     </View>
   );
 };
@@ -721,6 +731,10 @@ const AttendanceRegScreen = ({ navigation, route }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const user = route?.params?.user;
+  // The employee's months (attendance cycle, joining date to last working date); days outside them show NA and
+  // can't be regularised — services/WorkPeriod.js
+  const period = useWorkPeriod(user);
+  const months = period || calendarPeriod(user?.user_id, user?.joining_date);
 
   useEffect(() => {
     if (!user) {
@@ -730,6 +744,15 @@ const AttendanceRegScreen = ({ navigation, route }) => {
 
   const [tab, setTab] = useState(route?.params?.initialTab || 'LOG');
   const [selectedMonth, setSelectedMonth] = useState(new Date());
+  // Opens on the current cycle month once the period is known; a month no longer in the list moves to the newest
+  const periodSeen = useRef(false);
+  useEffect(() => {
+    if (!period?.months?.length) return;
+    const toDate = (ym) => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1);
+    const shown = monthKey(selectedMonth);
+    if (!periodSeen.current) { periodSeen.current = true; if (shown !== currentPeriodMonth(period)) setSelectedMonth(toDate(currentPeriodMonth(period))); return; }
+    if (!period.months.some((m) => m.month === shown)) setSelectedMonth(toDate(currentPeriodMonth(period)));
+  }, [period]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [attLogs, setAttLogs] = useState([]);
   const [regLogs, setRegLogs] = useState([]);
@@ -738,6 +761,13 @@ const AttendanceRegScreen = ({ navigation, route }) => {
   const [alertCfg, setAlertCfg] = useState(null);
 
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
+  // Regularisation not in the company's plan under plan control View only: the log and past requests only
+  const viewOnly = usePlanViewOnly(user?.user_id, 'requests.regularization');
+  const blockViewOnly = () => {
+    if (!viewOnly) return false;
+    showAlert('info', VIEW_ONLY_MESSAGE.title, VIEW_ONLY_MESSAGE.message);
+    return true;
+  };
 
   const [view, setView] = useState('MAIN');
   const [selectedDay, setSelectedDay] = useState(null);
@@ -811,17 +841,11 @@ const AttendanceRegScreen = ({ navigation, route }) => {
 
   if (!user) return null;
 
-  // Generate last 12 months for picker
-  const pastMonthsInfo = [];
-  const currentDate = new Date();
-  for (let i = 0; i < 12; i++) {
-    const d = new Date(currentDate.getFullYear(), currentDate.getMonth() - i, 1);
-    pastMonthsInfo.push({
-      label: d.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
-      date: d,
-      key: `${d.getFullYear()}-${d.getMonth()}`
-    });
-  }
+  // The month picker: only the employee's months (joining to last working date), attendance-cycle based
+  const pastMonthsInfo = monthOptions(months).map(({ value, label }) => {
+    const d = new Date(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, 1);
+    return { label, date: d, key: `${d.getFullYear()}-${d.getMonth()}` };
+  });
 
   const normalizeDate = (d) => {
     if (!d) return null;
@@ -853,8 +877,9 @@ const AttendanceRegScreen = ({ navigation, route }) => {
   });
 
   const openRegForm = (attItem, dir) => {
-    if (user?.joining_date && attItem.date && attItem.date < user.joining_date) {
-      showAlert('warning', 'Not Allowed', 'Cannot regularize attendance before your joining date.');
+    if (blockViewOnly()) return;
+    if (outsidePeriod(attItem.date, months)) {
+      showAlert('warning', 'Not Allowed', 'This date can\'t be regularised.');
       return;
     }
     setSelectedDay(attItem);
@@ -867,6 +892,7 @@ const AttendanceRegScreen = ({ navigation, route }) => {
   };
 
   const handleSubmit = async () => {
+    if (blockViewOnly()) return;
     if (!reason) { showAlert('warning', 'Reason Required', 'Please select a reason to continue.'); return; }
     if (!logTime) { showAlert('warning', 'Time Required', 'Please enter the time.'); return; }
     if (!remarks.trim()) { showAlert('warning', 'Remarks Required', 'Please enter remarks.'); return; }
@@ -998,6 +1024,7 @@ const AttendanceRegScreen = ({ navigation, route }) => {
         <Text style={[s.headerTitle, { color: theme.text }]}>Attendance</Text>
         <View style={{ width: 44 }} />
       </View>
+      <ViewOnlyBar visible={viewOnly} />
 
       <View style={[s.tabBox, { backgroundColor: theme.bg, borderBottomColor: theme.divider }]}>
         <View style={s.tabsWrap}>
@@ -1023,17 +1050,17 @@ const AttendanceRegScreen = ({ navigation, route }) => {
       </View>
 
       {loading ? (
-        <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator size="large" color={COLORS.primaryDeep} /></View>
+        <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator size="large" color={iconColor(COLORS.primaryDeep, theme)} /></View>
       ) : (
         <ScrollView contentContainerStyle={[s.listScroll, { paddingBottom: bottomPad }]} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#4F46E5']} tintColor={'#4F46E5'} />}>
           {tab === 'LOG' && sortedAttLogs.map((item, i) => (
-            <LogCard key={item.date || i} item={item} isRegularisedTab={false} regsForDate={regMap[item.date] || []} onRegularise={openRegForm} />
+            <LogCard key={item.date || i} item={item} isRegularisedTab={false} regsForDate={regMap[item.date] || []} onRegularise={openRegForm} preJoin={outsidePeriod(item.date, months)} />
           ))}
           {tab === 'REGULARISED' && regLogs.length === 0 ? (
              <View style={{ padding: 40, alignItems: 'center' }}><Text style={{ color: theme.textMuted }}>No regularised logs found.</Text></View>
           ) : (
              tab === 'REGULARISED' && sortedAttLogs.filter(a => (regMap[a.date] || []).length > 0).map((item, i) => (
-               <LogCard key={`reg-${i}`} item={item} isRegularisedTab={true} regsForDate={regMap[item.date] || []} onRegularise={openRegForm} />
+               <LogCard key={`reg-${i}`} item={item} isRegularisedTab={true} regsForDate={regMap[item.date] || []} onRegularise={openRegForm} preJoin={outsidePeriod(item.date, months)} />
              ))
           )}
         </ScrollView>

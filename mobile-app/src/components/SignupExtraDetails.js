@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
 import { View, TouchableOpacity, StyleSheet, Modal, Platform, Switch, Keyboard, ActivityIndicator } from 'react-native';
-import { Text, TextInput } from './AppText';
+import { Text, TextInput, badgeBg, iconColor, iconOnPurple } from './AppText';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Plus, Pencil, Trash2, X, FileText, Calendar, ChevronDown, Check } from 'lucide-react-native';
+import { Plus, Pencil, Trash2, X, Calendar, ChevronDown, Check } from 'lucide-react-native';
+import FileThumbnail from './FileThumbnail';
 import { moderateScale } from './Theme';
 import { useTheme } from './ThemeContext';
 import KeyboardSafeView from './KeyboardSafeView';
@@ -344,7 +345,7 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
                   <TouchableOpacity key={o} onPress={() => { setField(field.key, o); setOpenChoice(null); }} accessibilityRole="button" accessibilityState={{ selected: v === o }}
                     style={[styles.dropdownItem, { borderBottomColor: theme.inputBorder }]}>
                     <Text style={{ color: v === o ? PURPLE : theme.text, fontWeight: v === o ? '700' : '400', fontSize: moderateScale(14) }}>{o}</Text>
-                    {v === o && <Check color={PURPLE} size={16} />}
+                    {v === o && <Check color={iconColor(PURPLE, theme)} size={16} />}
                   </TouchableOpacity>
                 ))}
               </View>
@@ -359,13 +360,16 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
                   <Text style={{ color: theme.text, fontSize: moderateScale(12.5), fontWeight: '600' }}>{label}</Text>
                 </TouchableOpacity>
               ))}
-              {reading && <ActivityIndicator size="small" color={PURPLE} />}
+              {reading && <ActivityIndicator size="small" color={iconColor(PURPLE, theme)} />}
             </View>
+            {/* The attached document as on the Leave / Expense form: a photo as a small picture (tap for full size,
+                to check it is readable), a PDF as the red file icon; the red ✕ removes it */}
             {!!v?.name && (
               <View style={styles.fileName}>
-                <FileText color={PURPLE} size={15} />
-                <Text numberOfLines={1} style={{ color: theme.text, fontSize: moderateScale(12.5), flex: 1 }}>{v.name}</Text>
-                <TouchableOpacity onPress={() => { stopReading(); setField('file', ''); }} hitSlop={HIT} accessibilityLabel="Remove file"><X color={theme.textMuted} size={16} /></TouchableOpacity>
+                <FileThumbnail
+                  file={{ uri: v.uri, name: v.name, mimeType: v.mime }}
+                  onRemove={() => { stopReading(); setField('file', ''); }}
+                />
               </View>
             )}
             {!!docRead && (
@@ -404,16 +408,16 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
           <View style={styles.sectionHead}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>{s.title}</Text>
             <TouchableOpacity onPress={() => openForm(s)} hitSlop={HIT} style={styles.addBtn} accessibilityRole="button" accessibilityLabel={s.add}>
-              <Plus color={PURPLE} size={16} />
+              <Plus color={iconColor(PURPLE, theme)} size={16} />
               <Text style={styles.addText}>Add</Text>
             </TouchableOpacity>
           </View>
           {s.key === 'documents' && waiting.map((d) => (
-            <View key={d.id} style={[styles.row, { backgroundColor: '#F5F0FF' }]}>
-              <Text numberOfLines={1} style={[styles.rowText, { color: PURPLE }]}>{d.label} (already scanned)</Text>
+            <View key={d.id} style={[styles.row, { backgroundColor: badgeBg(PURPLE, '#F5F0FF', theme) }]}>
+              <Text onPurple numberOfLines={1} style={[styles.rowText, { color: PURPLE }]}>{d.label} (already scanned)</Text>
               <TouchableOpacity onPress={() => addScanned(d)} hitSlop={HIT} style={styles.addBtn} accessibilityRole="button" accessibilityLabel={`Add scanned ${d.label}`}>
-                <Plus color={PURPLE} size={16} />
-                <Text style={styles.addText}>Add</Text>
+                <Plus color={iconOnPurple(PURPLE, theme)} size={16} />
+                <Text onPurple style={styles.addText}>Add</Text>
               </TouchableOpacity>
             </View>
           ))}

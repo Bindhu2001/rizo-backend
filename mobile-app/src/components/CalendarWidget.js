@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, TouchableOpacity, Modal, ScrollView } from 'react-native';
-import { Text } from './AppText';
+import { Text, iconColor } from './AppText';
 import { useNavigation } from '@react-navigation/native';
 import { COLORS, SHADOWS, moderateScale, hp } from './Theme';
 import { useTheme } from './ThemeContext';
@@ -59,11 +59,11 @@ const CalendarWidget = ({ userId }) => {
     <View style={[styles.card, { backgroundColor: theme.card }]}>
       <View style={styles.calendarHeader}>
         <TouchableOpacity onPress={handlePrevMonth} style={[styles.prevBtn, { backgroundColor: theme.cardSoft }]}>
-          <ChevronLeft color={COLORS.primaryDeep} size={20} />
+          <ChevronLeft color={iconColor(COLORS.primaryDeep, theme)} size={20} />
         </TouchableOpacity>
         <Text style={[styles.monthTitle, { color: theme.text }]}>{format(currentDate, 'MMMM yyyy')}</Text>
         <TouchableOpacity onPress={handleNextMonth} style={[styles.nextBtn, { backgroundColor: theme.cardSoft }]}>
-          <ChevronRight color={COLORS.primaryDeep} size={20} />
+          <ChevronRight color={iconColor(COLORS.primaryDeep, theme)} size={20} />
         </TouchableOpacity>
       </View>
       

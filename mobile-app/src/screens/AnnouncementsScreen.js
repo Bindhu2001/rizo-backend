@@ -119,7 +119,7 @@ const AnnouncementsScreen = ({ navigation, route }) => {
           </View>
           <Text style={[s.preview, { color: theme.textLight }]} numberOfLines={2}>{item.message}</Text>
           <View style={s.metaRow}>
-            <Text style={[s.cat, { color: st.color, flexShrink: 1 }]} numberOfLines={1}>{String(item.category).toUpperCase()}</Text>
+            <Text onTint style={[s.cat, { color: st.color, flexShrink: 1 }]} numberOfLines={1}>{String(item.category).toUpperCase()}</Text>
             <Text style={[s.meta, { color: theme.textMuted }]}> · {fmtDate(item.publish_from)}</Text>
             {item.is_pinned && <Pin color={theme.textMuted} size={11} style={{ marginLeft: 6 }} />}
           </View>
@@ -147,7 +147,7 @@ const AnnouncementsScreen = ({ navigation, route }) => {
                 <dst.Icon color={dst.color} size={18} />
               </View>
               <Text style={[s.detailMeta, { color: theme.textMuted }]}>
-                <Text style={{ color: dst.color, fontWeight: '800' }}>{String(open.category).toUpperCase()}</Text>
+                <Text onTint style={{ color: dst.color, fontWeight: '800' }}>{String(open.category).toUpperCase()}</Text>
                 {open.is_pinned ? ' · Pinned' : ''} · {fmtDate(open.publish_from)}
               </Text>
             </View>
@@ -179,7 +179,7 @@ const AnnouncementsScreen = ({ navigation, route }) => {
           const n = count(t.key);
           return (
             <TouchableOpacity key={t.key} onPress={() => setTab(t.key)}
-              style={[s.tab, { borderColor: on ? theme.primaryDeep : theme.border, backgroundColor: on ? theme.primaryDeep : theme.card }]}>
+              style={[s.tab, { borderColor: on ? '#4A148C' : theme.border, backgroundColor: on ? '#4A148C' : theme.card }]}>
               <Text style={[s.tabText, { color: on ? '#FFF' : theme.text }]}>{t.label}{items ? ` ${n}` : ''}</Text>
             </TouchableOpacity>
           );

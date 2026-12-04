@@ -3,20 +3,20 @@ import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import {
   View, StyleSheet, TouchableOpacity,
   Image, ActivityIndicator, BackHandler, Switch, Linking,
-  Platform, Modal,
+  Platform,
 } from 'react-native';
 import * as Sharing from 'expo-sharing';
-import { Text, TextInput } from '../components/AppText';
+import { Text, TextInput, iconColor, tintBg } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   User, LogOut, ChevronLeft, ChevronRight,
   MapPin, CreditCard, FileText, Moon, Sun, BellRing, Megaphone,
-  Lock, Eye, EyeOff, ShieldCheck, Trash2, Mail, Briefcase, CalendarCheck, Users, Landmark, X,
+  Lock, Eye, EyeOff, ShieldCheck, Trash2, Mail, Briefcase, CalendarCheck, Users, Landmark,
   Cake, VenusAndMars, Heart, Droplet, Phone, UserCheck, HeartHandshake, IdCard, Building2, AtSign, Smartphone,
   CalendarDays, BadgeCheck, Hourglass, CalendarX, Clock, Building, Award, Timer, ClipboardList, UserRoundCog,
   GraduationCap, House, Map as MapIcon, Hash, Globe, KeyRound, Wallet, PiggyBank, Stethoscope, Percent, Plane,
-  Accessibility, TrainFront, Ear, Package, FilePen, FolderOpen, FileUp,
+  Accessibility, TrainFront, Ear, Package, FilePen, FolderOpen,
 } from 'lucide-react-native';
 import axios from 'axios';
 import { COLORS, SHADOWS, moderateScale, KEYBOARD_AVOID_BEHAVIOR } from '../components/Theme';
@@ -29,25 +29,26 @@ import NotificationManager from '../services/NotificationManager';
 import { auditSignOut } from '../services/AuditTrail';
 import { isRemindersEnabled, setRemindersEnabled } from '../services/ShiftReminders';
 import { AnnouncementsApi, DocumentsApi } from '../services/RevampApi';
+import { useMenuAccess, planBlock, BLURRED_MESSAGE, BLURRED_NOTE } from '../services/MenuAccess';
 import { API_ENDPOINTS, IMAGE_ROOT } from '../constants/Config';
 import { useRizoNew } from '../services/CompanyFeatures';
 import { usePhotoSource, retryPhoto } from '../services/photoSource';
 import { useTheme } from '../components/ThemeContext';
 import AssetsDocuments from '../components/AssetsDocuments';
+import { ImagePreviewModal } from '../components/ImagePreview';
 
 const PLACEHOLDER_AVATAR = require('../../assets/signup/placeholdermen.jpeg');
 
 const PURPLE = '#4A148C';
 
-// Profile › Assets & Documents rows (section key → list)
+// Profile › Assets & Documents rows (section key → list). `plan`: the company-plan key that can lock the row
+// (services/MenuAccess.js planBlock; rizo-revamp lib/appPlanAccess.ts)
 const ALLOC_SECTIONS = {
-  assets: { kind: 'assets', title: 'My Assets', subtitle: 'Laptop, devices & items allocated to you', icon: Package, bg: '#EFF6FF', fg: '#2563EB' },
+  assets: { kind: 'assets', plan: 'assets', title: 'My Assets', subtitle: 'Laptop, devices & items allocated to you', icon: Package, bg: '#EFF6FF', fg: '#2563EB' },
   // The web's "Generated Documents" (letters HR generated for the employee)
-  generatedDocs: { kind: 'generated', title: 'My Documents', subtitle: 'Offer letter, certificates & letters from HR', icon: FilePen, bg: '#F5F3FF', fg: '#7C3AED' },
+  generatedDocs: { kind: 'generated', plan: 'generated-documents', title: 'My Documents', subtitle: 'Offer letter, certificates & letters from HR', icon: FilePen, bg: '#F5F3FF', fg: '#7C3AED' },
   // The web's "My Documents" (files HR uploaded and allocated)
-  myDocs: { kind: 'documents', title: 'Official Documents', subtitle: 'Policies & files shared with you by HR', icon: FolderOpen, bg: '#F0FDFA', fg: '#0D9488' },
-  // The employee's own documents to HR (Aadhaar, PAN, certificates …): photo -> read -> check -> send (JoiningChecklistScreen, docsOnly)
-  upload: { route: 'JoiningChecklist', params: { docsOnly: true }, title: 'Upload Documents', subtitle: 'Scan your Aadhaar, PAN or certificates and send to HR', icon: FileUp, bg: '#FFF7ED', fg: '#EA580C' },
+  myDocs: { kind: 'documents', plan: 'documents', title: 'Official Documents', subtitle: 'Policies & files shared with you by HR', icon: FolderOpen, bg: '#F0FDFA', fg: '#0D9488' },
 };
 
 // ─── Small read-only field row ────────────────────────────────────────────────
@@ -62,7 +63,7 @@ const TINTS = {
 };
 const tintOf = (tint, theme) => {
   const [bg, fg] = TINTS[tint] || TINTS.purple;
-  return { bg: theme.isDark ? `${fg}26` : bg, fg };
+  return { bg: theme.isDark ? `${fg}26` : bg, fg: iconColor(fg, theme) };
 };
 const isBlank = (v) => v == null || String(v).trim() === '' || String(v).trim() === '—' || String(v).trim() === '-';
 
@@ -132,7 +133,7 @@ const ListGroup = ({ title, rows, empty, renderItem, icon: Icon, tint = 'purple'
               </View>
               {action && (
                 <TouchableOpacity onPress={action.onPress} disabled={action.busy} style={[s.listAction, { backgroundColor: theme.isDark ? '#7C3AED26' : '#F3E8FF' }]} accessibilityLabel={action.label}>
-                  {action.busy ? <ActivityIndicator size="small" color={PURPLE} /> : (
+                  {action.busy ? <ActivityIndicator size="small" color={iconColor(PURPLE, theme)} /> : (
                     <>
                       <Eye color={theme.isDark ? '#C4B5FD' : PURPLE} size={15} />
                       <Text style={[s.listActionText, { color: theme.isDark ? '#C4B5FD' : PURPLE }]}>{action.label}</Text>
@@ -153,7 +154,7 @@ const SectionItem = ({ iconBg, icon, title, subtitle, onPress, last }) => {
   return (
     <>
       <TouchableOpacity style={s.sectionRow} onPress={onPress} activeOpacity={0.7}>
-        <View style={[s.sectionIconBox, { backgroundColor: iconBg }]}>{icon}</View>
+        <View style={[s.sectionIconBox, { backgroundColor: tintBg(icon?.props?.color, theme, iconBg) }]}>{icon}</View>
         <View style={s.sectionText}>
           <Text style={[s.sectionTitle, { color: theme.text }]}>{title}</Text>
           <Text style={[s.sectionSub, { color: theme.textLight }]}>{subtitle}</Text>
@@ -211,6 +212,12 @@ const ProfileScreen = ({ navigation, route }) => {
   const [section, setSection] = useState(null);
   const [alertCfg, setAlertCfg] = useState(null);
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
+  // The company's plan can lock Announcements and the Assets & Documents rows (loaded with the menus by Home).
+  // View only opens them as usual: they only show the employee's records.
+  const menuAccess = useMenuAccess(user?.user_id);
+  const planLocked = (key) => { const b = planBlock(menuAccess, key); return b === 'view' ? null : b; };
+  const showPlanLock = (lock) => showAlert('info', BLURRED_MESSAGE[lock].title, BLURRED_MESSAGE[lock].message);
+  const annLock = planLocked('announcements');
 
   // Fetched section data
   const [personal, setPersonal] = useState(null);
@@ -390,7 +397,7 @@ const ProfileScreen = ({ navigation, route }) => {
     <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={safeEdges}>
       <SectionHeader title={title} onBack={() => setSection(null)} theme={theme} />
       {busy ? (
-        <View style={s.loaderWrap}><ActivityIndicator size="large" color={PURPLE} /></View>
+        <View style={s.loaderWrap}><ActivityIndicator size="large" color={iconColor(PURPLE, theme)} /></View>
       ) : (
         <ScrollView contentContainerStyle={[s.formScroll, { paddingBottom: scrollBottom }]} showsVerticalScrollIndicator={false}>
           {children}
@@ -540,24 +547,11 @@ const ProfileScreen = ({ navigation, route }) => {
           }}
         />
         {/* An image document, shown in the app */}
-        <Modal visible={!!docPreview} transparent={false} animationType="fade" onRequestClose={() => setDocPreview(null)}>
-          <SafeAreaView style={s.previewWrap} edges={['top', 'bottom']}>
-            <View style={s.previewHead}>
-              <Text style={s.previewTitle} numberOfLines={1}>{docPreview?.title}</Text>
-              <TouchableOpacity onPress={() => setDocPreview(null)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel="Close">
-                <X color="#FFF" size={24} />
-              </TouchableOpacity>
-            </View>
-            {!!docPreview && (
-              <Image
-                source={{ uri: docPreview.uri }}
-                style={s.previewImage}
-                resizeMode="contain"
-                onError={() => { setDocPreview(null); showAlert('error', 'Document', 'Could not open this document. Please try again.'); }}
-              />
-            )}
-          </SafeAreaView>
-        </Modal>
+        <ImagePreviewModal
+          preview={docPreview}
+          onClose={() => setDocPreview(null)}
+          onError={() => { setDocPreview(null); showAlert('error', 'Document', 'Could not open this document. Please try again.'); }}
+        />
       </>
     ));
   }
@@ -716,9 +710,9 @@ const ProfileScreen = ({ navigation, route }) => {
           </View>
           <Text style={[s.profileName, { color: theme.text }]}>{user.employee_name}</Text>
           <Text style={[s.profileRole, { color: theme.textLight }]}>{user.designation}</Text>
-          <View style={s.activeBadge}>
+          <View style={[s.activeBadge, theme.isDark && { backgroundColor: tintBg('#059669', theme) }]}>
             <View style={s.activeDot} />
-            <Text style={s.activeText}>ACTIVE</Text>
+            <Text onTint style={s.activeText}>ACTIVE</Text>
           </View>
           <View style={s.idRow}>
             <Text style={[s.idLabel, { color: theme.textLight }]}>Employee ID  </Text>
@@ -783,15 +777,17 @@ const ProfileScreen = ({ navigation, route }) => {
         <View style={[s.menuCard, { backgroundColor: theme.card }]}>
           {Object.entries(ALLOC_SECTIONS).map(([key, m], i, all) => {
             const ready = rizoNew;
-            const Icon = m.icon;
+            const lock = ready ? planLocked(m.plan) : null;
+            const Icon = lock ? Lock : m.icon;
             return (
-              <View key={key} style={!ready && { opacity: 0.55 }}>
+              <View key={key} style={(!ready || lock) && { opacity: 0.55 }}>
                 <SectionItem
-                  iconBg={m.bg} icon={<Icon color={m.fg} size={20} />}
-                  title={m.title} subtitle={ready ? m.subtitle : 'Coming soon'}
+                  iconBg={m.bg} icon={<Icon color={lock ? theme.textMuted : m.fg} size={20} />}
+                  title={m.title} subtitle={!ready ? 'Coming soon' : lock ? BLURRED_NOTE[lock] : m.subtitle}
                   onPress={() => (!ready
                     ? showAlert('info', 'Coming soon', `${m.title} will be available here soon.`)
-                    : m.route ? navigation.navigate(m.route, { user, ...m.params }) : setSection(key))}
+                    : lock ? showPlanLock(lock)
+                    : setSection(key))}
                   last={i === all.length - 1}
                 />
               </View>
@@ -801,15 +797,17 @@ const ProfileScreen = ({ navigation, route }) => {
 
         <Text style={[s.cardGroupTitle, { color: theme.textLight }]}>Support</Text>
         <View style={[s.menuCard, { backgroundColor: theme.card }]}>
-          <SectionItem
-            iconBg="#FFF7ED" icon={<Megaphone color="#EA580C" size={20} />}
-            title="Announcements"
-            subtitle={annUnread > 0
-              ? `${annUnread} new ${annUnread === 1 ? 'announcement' : 'announcements'}`
-              : 'Company updates from HR'}
-            onPress={() => navigation.navigate('Announcements', { user })}
-            last
-          />
+          <View style={annLock && { opacity: 0.55 }}>
+            <SectionItem
+              iconBg="#FFF7ED" icon={annLock ? <Lock color={theme.textMuted} size={20} /> : <Megaphone color="#EA580C" size={20} />}
+              title="Announcements"
+              subtitle={annLock ? BLURRED_NOTE[annLock] : annUnread > 0
+                ? `${annUnread} new ${annUnread === 1 ? 'announcement' : 'announcements'}`
+                : 'Company updates from HR'}
+              onPress={() => (annLock ? showPlanLock(annLock) : navigation.navigate('Announcements', { user }))}
+              last
+            />
+          </View>
         </View>
 
         <Text style={[s.cardGroupTitle, { color: theme.textLight }]}>Security</Text>
@@ -964,10 +962,6 @@ const s = StyleSheet.create({
   listEmpty: { fontSize: moderateScale(14), fontStyle: 'italic' },
   listAction: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: moderateScale(10), paddingHorizontal: moderateScale(12), paddingVertical: moderateScale(8), minWidth: moderateScale(72), justifyContent: 'center' },
   listActionText: { fontSize: moderateScale(13), fontWeight: '800' },
-  previewWrap: { flex: 1, backgroundColor: '#000' },
-  previewHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: moderateScale(12), paddingVertical: moderateScale(10), gap: moderateScale(10) },
-  previewTitle: { flex: 1, color: '#FFF', fontSize: moderateScale(15), fontWeight: '700' },
-  previewImage: { flex: 1, width: '100%' },
 });
 
 export default ProfileScreen;

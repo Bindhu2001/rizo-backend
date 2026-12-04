@@ -12,6 +12,9 @@ import {
   PersonPicker, BRAND, fmtAmt, fmtPercent, fmtDate, currentMonth, resolveEmpId, FilterBar, ALL, monthFilterOptions, valueFilterOptions, monthOf,
 } from '../components/EssUi';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
+import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { useMonthInPeriod } from '../services/WorkPeriod';
+import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 
 // Requests › Advance & Loan, the web employee login's ESS My Requests › Advance & Loan: Salary Advance and Loan
 // Application, each with its list, the same apply form fields and rules (advisory advance limit, EMI preview,
@@ -46,6 +49,19 @@ const decisionRows = (r) => [
 const EMPTY_ADVANCE = () => ({ advance_amount: '', affected_month: currentMonth(), remarks: '' });
 const EMPTY_LOAN = () => ({ loan_amount: '', tenure: '', interest_rate: '', emi_start_month: currentMonth(), remarks: '' });
 
+// "Not assigned — contact HR": the same amber box as Apply Leave (dark amber in dark theme)
+const NotAssigned = ({ label }) => {
+  const theme = useTheme();
+  return (
+    <View style={{ marginBottom: moderateScale(12) }}>
+      <FieldLabel>{label}</FieldLabel>
+      <View style={[s.notAssigned, { backgroundColor: theme.isDark ? '#D9770626' : '#FEF3C7' }]}>
+        <Text style={[s.notAssignedText, { color: theme.isDark ? '#FCD34D' : '#92400E' }]}>Not assigned — contact HR</Text>
+      </View>
+    </View>
+  );
+};
+
 const EssAdvanceLoanScreen = ({ navigation, route }) => {
   // The screen runs to the bottom edge; this keeps the last item clear of the home bar / navigation bar
   const bottomPad = useFooterPadding();
@@ -54,6 +70,8 @@ const EssAdvanceLoanScreen = ({ navigation, route }) => {
   const [tab, setTab] = useState('advance');
   // Requests applied this month by default; "All months" shows every request
   const [month, setMonth] = useState(currentMonth());
+  // Months = the employee's attendance-cycle months, joining to last working date (services/WorkPeriod.js)
+  useMonthInPeriod(user, month, setMonth, ALL);
   const [status, setStatus] = useState(ALL);
   const [advances, setAdvances] = useState([]);
   const [loans, setLoans] = useState([]);
@@ -65,6 +83,13 @@ const EssAdvanceLoanScreen = ({ navigation, route }) => {
   const [error, setError] = useState(null);
   const [alertCfg, setAlertCfg] = useState(null);
 
+  // Loans & Advances not in the company's plan under plan control View only: the requests list only
+  const viewOnly = usePlanViewOnly(user?.user_id, 'requests.advance-loan');
+  const blockViewOnly = () => {
+    if (!viewOnly) return false;
+    setAlertCfg({ type: 'info', ...VIEW_ONLY_MESSAGE });
+    return true;
+  };
   const [form, setForm] = useState(null); // 'advance' | 'loan' while the apply form is open
   const [advanceForm, setAdvanceForm] = useState(EMPTY_ADVANCE());
   const [loanForm, setLoanForm] = useState(EMPTY_LOAN());
@@ -101,6 +126,7 @@ const EssAdvanceLoanScreen = ({ navigation, route }) => {
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
 
   const openForm = (kind) => {
+    if (blockViewOnly()) return;
     setRouting({
       authorizerFkeys: people.authorizers.slice(0, 1).map((p) => p.empFkey),
       approverFkeys: people.approvers.slice(0, 1).map((p) => p.empFkey),
@@ -110,6 +136,7 @@ const EssAdvanceLoanScreen = ({ navigation, route }) => {
   };
 
   const withdraw = (kind, row) => {
+    if (blockViewOnly()) return;
     setAlertCfg({
       type: 'warning',
       title: 'Withdraw',
@@ -150,7 +177,24 @@ const EssAdvanceLoanScreen = ({ navigation, route }) => {
     }
   };
 
+  // Both people must be allocated (mobile rule, 2026-11-30): no authorizer / approver = the request can't be sent
+  const routingBlocked = () => {
+    const missing = [
+      !people.authorizers.length || !routing.authorizerFkeys.length ? 'Authorize By' : null,
+      !people.approvers.length || !routing.approverFkeys.length ? 'Approve By' : null,
+    ].filter(Boolean);
+    if (!missing.length) return false;
+    setAlertCfg({
+      type: 'warning',
+      title: 'Not Assigned',
+      message: `${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} not assigned for you. Please contact HR — the request can't be sent until both are assigned.`,
+      buttons: [{ text: 'OK' }],
+    });
+    return true;
+  };
+
   const onSubmitAdvance = () => {
+    if (blockViewOnly() || routingBlocked()) return;
     const amount = Number(advanceForm.advance_amount);
     if (!(amount >= 1 && amount <= 10000000)) { setFormError('Enter an advance amount between ₹1 and ₹1,00,00,000.'); return; }
     if (!advanceForm.affected_month) { setFormError('Please select the affected month.'); return; }
@@ -168,6 +212,7 @@ const EssAdvanceLoanScreen = ({ navigation, route }) => {
   };
 
   const onSubmitLoan = async () => {
+    if (blockViewOnly() || routingBlocked()) return;
     const amount = parseFloat(loanForm.loan_amount);
     const tenure = parseInt(loanForm.tenure, 10);
     const rate = loanForm.interest_rate ? parseFloat(loanForm.interest_rate) : 0;
@@ -239,6 +284,7 @@ const EssAdvanceLoanScreen = ({ navigation, route }) => {
     && (status === ALL || r.request_status === status));
   return (
     <EssScreen title="Advance & Loan" onBack={() => navigation.goBack()}>
+      <ViewOnlyBar visible={viewOnly} style={{ marginTop: moderateScale(8) }} />
       <SegTabs tabs={[{ key: 'advance', label: 'Salary Advance' }, { key: 'loan', label: 'Loan Application' }]} active={tab} onChange={(t) => { setTab(t); setStatus(ALL); }} />
       <FilterBar filters={[
         { key: 'month', kind: 'month', value: month, options: monthFilterOptions(), onChange: setMonth },
@@ -308,20 +354,24 @@ const EssAdvanceLoanScreen = ({ navigation, route }) => {
             )}
           </>
         )}
-        <PersonPicker
-          label="Authorize By"
-          options={people.authorizers}
-          value={routing.authorizerFkeys}
-          onChange={(v) => setRouting((r) => ({ ...r, authorizerFkeys: v }))}
-          hint={people.authorizers.length ? 'Any one selected person can authorize.' : 'No authorizer allocated — the request goes straight to the approvers.'}
-        />
-        <PersonPicker
-          label="Approve By"
-          options={people.approvers}
-          value={routing.approverFkeys}
-          onChange={(v) => setRouting((r) => ({ ...r, approverFkeys: v }))}
-          hint={people.approvers.length ? 'Any one selected person can approve.' : 'No approver allocated — admin will approve it.'}
-        />
+        {people.authorizers.length ? (
+          <PersonPicker
+            label="Authorize By *"
+            options={people.authorizers}
+            value={routing.authorizerFkeys}
+            onChange={(v) => setRouting((r) => ({ ...r, authorizerFkeys: v }))}
+            hint="Any one selected person can authorize."
+          />
+        ) : <NotAssigned label="Authorize By *" />}
+        {people.approvers.length ? (
+          <PersonPicker
+            label="Approve By *"
+            options={people.approvers}
+            value={routing.approverFkeys}
+            onChange={(v) => setRouting((r) => ({ ...r, approverFkeys: v }))}
+            hint="Any one selected person can approve."
+          />
+        ) : <NotAssigned label="Approve By *" />}
         <FieldLabel>Remarks</FieldLabel>
         <Input
           multiline
@@ -340,6 +390,8 @@ const EssAdvanceLoanScreen = ({ navigation, route }) => {
 };
 
 const s = StyleSheet.create({
+  notAssigned: { borderWidth: 1, borderColor: '#D97706', borderRadius: moderateScale(12), paddingHorizontal: moderateScale(14), paddingVertical: moderateScale(14) },
+  notAssignedText: { fontSize: moderateScale(14), fontWeight: '600' },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
   amount: { fontSize: moderateScale(18), fontWeight: '800' },
   actions: { flexDirection: 'row', gap: 8 },

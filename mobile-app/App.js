@@ -1,7 +1,7 @@
 import React, { useEffect, useState, createContext } from 'react';
 
 export const OfflineBarContext = createContext(false);
-import { View, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
+import { View, Text, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -39,13 +39,15 @@ import EssAdvanceLoanScreen from './src/screens/EssAdvanceLoanScreen';
 import EssResignationScreen from './src/screens/EssResignationScreen';
 import JoiningChecklistScreen from './src/screens/JoiningChecklistScreen';
 import HrFloatingButton from './src/components/HrFloatingButton';
-import { useMenuAccess } from './src/services/MenuAccess';
+import { useMenuAccess, planLock, planBlock, menusKnown, currentMenus } from './src/services/MenuAccess';
+import PlanLockScreen from './src/components/PlanLockScreen';
 import { useRizoNew } from './src/services/CompanyFeatures';
 
 import OfflineBanner from './src/components/OfflineBanner';
 import { installTapRecorder } from './src/services/TapRecorder';
 import { startAuditTrail, setAuditScreen } from './src/services/AuditTrail';
 import { tabBarHeight, tabBarBottomPad } from './src/components/tabBarLayout';
+import { MAX_FONT_SCALE } from './src/components/AppText';
 import { SHADOWS, LARGE_SCREEN_BREAKPOINT, LARGE_SCREEN_CAPPED_WIDTH, moderateScale } from './src/components/Theme';
 import { ThemeProvider, useTheme } from './src/components/ThemeContext';
 import { initDB, getLoggedUser } from './src/services/LocalDB';
@@ -67,7 +69,17 @@ const Stack = createNativeStackNavigator();
 // ─── Tab Navigator (Main App) ──────────────────────────────────────────────
 const APPROVAL_KEYS = ['approvals.leave', 'approvals.expense', 'approvals.regularisation', 'approvals.advance-loan'];
 
-function TabNavigator({ route }) {
+// Tab names grow with the phone's font size only up to MAX_FONT_SCALE (1.3x), like all other text in the app
+// (components/AppText.js). The library's own label had no cap: at the phone's largest font the names grew into the
+// Android navigation buttons. `title` keeps the name for screen readers (a label function has no text of its own).
+const tabLabel = (title) => ({
+  title,
+  tabBarLabel: ({ color }) => (
+    <Text maxFontSizeMultiplier={MAX_FONT_SCALE} numberOfLines={1} style={{ color, fontSize: moderateScale(10), fontWeight: '700', marginTop: 2 }}>{title}</Text>
+  ),
+});
+
+function TabNavigator({ route, navigation }) {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   // Companies on the new Rizo server (the server says, services/CompanyFeatures.js): no Approvals tab once every approval menu is off for this employee (Menu Allocation).
@@ -75,14 +87,18 @@ function TabNavigator({ route }) {
   const userId = route.params?.user?.user_id;
   const menus = useMenuAccess(userId);
   const rizoNew = useRizoNew(userId);
-  const hideApprovals = rizoNew && !!menus && APPROVAL_KEYS.every((k) => menus[k] !== 'Y');
+  const hideApprovals = rizoNew && menusKnown(menus) && APPROVAL_KEYS.every((k) => menus[k] !== 'Y');
+
+  // No active plan for the company (none, or ended after grace): the whole app is one lock screen
+  const lock = rizoNew ? planLock(menus) : null;
+  if (lock) return <PlanLockScreen lock={lock} user={route.params?.user} navigation={navigation} />;
 
   return (
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: theme.primaryDeep,
-        tabBarInactiveTintColor: theme.textMuted,
+        tabBarInactiveTintColor: theme.isDark ? theme.textMuted : '#6B7280', // light theme: the darker muted grey (the pale one was hard to read)
         tabBarStyle: {
           backgroundColor: theme.tabBarBg,
           borderTopWidth: 0,
@@ -96,6 +112,7 @@ function TabNavigator({ route }) {
         },
         // edited by Bindhu 28-11-2026: the label scales with the screen and does not grow with the phone's font setting —
         // a quarter of the bar can't hold "Approvals" at the largest system font (it overflowed) // end
+        // (Each tab's own label, tabLabel() above, draws the name; these stay as the fallback style.)
         tabBarLabelStyle: {
           fontSize: moderateScale(10),
           fontWeight: '700',
@@ -109,7 +126,7 @@ function TabNavigator({ route }) {
         component={HomeScreen}
         initialParams={{ user: route.params?.user }}
         options={{
-          tabBarLabel: 'Home',
+          ...tabLabel('Home'),
           tabBarIcon: ({ color }) => <Home color={color} size={24} strokeWidth={2.5} />,
         }}
       />
@@ -119,7 +136,7 @@ function TabNavigator({ route }) {
         component={RequestsScreen}
         initialParams={{ user: route.params?.user }}
         options={{
-          tabBarLabel: 'Requests',
+          ...tabLabel('Requests'),
           tabBarIcon: ({ color }) => <Send color={color} size={24} strokeWidth={2.5} />,
         }}
       />
@@ -129,7 +146,7 @@ function TabNavigator({ route }) {
           component={ApprovalsScreen}
           initialParams={{ user: route.params?.user }}
           options={{
-            tabBarLabel: 'Approvals',
+            ...tabLabel('Approvals'),
             tabBarIcon: ({ color }) => <CheckCircle color={color} size={24} strokeWidth={2.5} />,
           }}
         />
@@ -139,7 +156,7 @@ function TabNavigator({ route }) {
         component={ProfileScreen}
         initialParams={{ user: route.params?.user }}
         options={{
-          tabBarLabel: 'Profile',
+          ...tabLabel('Profile'),
           tabBarIcon: ({ color }) => <User color={color} size={24} strokeWidth={2.5} />,
         }}
       />
@@ -171,6 +188,15 @@ function AppContent() {
     }
     try {
       const data = response?.notification?.request?.content?.data || {};
+      // The company has no active plan: the lock screen stays, no screen opens behind it
+      const signedIn = await getLoggedUser().catch(() => null);
+      const menus = signedIn?.user_id ? currentMenus(signedIn.user_id) : null;
+      if (planLock(menus)) return;
+      // A screen the plan locks doesn't open from its notification
+      const locked = (key) => planBlock(menus, key) === 'plan';
+      if (type === 'SHORT_HOURS' && locked('requests.regularization')) return;
+      if (type === 'HR_QUERY' && locked('hr-connect')) return;
+      if (type === 'ANNOUNCEMENT' && locked('announcements')) return;
       if (type === 'SHORT_HOURS') {
         const user = await getLoggedUser();
         if (user?.user_id) navigationRef.current?.navigate('AttendanceReg', { user, initialTab: 'LOG' });

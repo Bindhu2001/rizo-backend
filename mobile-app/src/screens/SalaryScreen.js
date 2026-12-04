@@ -1,6 +1,6 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform, Image, RefreshControl } from 'react-native';
-import { Text } from '../components/AppText';
+import { Text, iconColor, tintBg } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
@@ -325,7 +325,7 @@ const SalaryScreen = ({ navigation, route }) => {
 
       {loading ? (
         <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-          <ActivityIndicator size="large" color={COLORS.primaryDeep} />
+          <ActivityIndicator size="large" color={iconColor(COLORS.primaryDeep, theme)} />
         </View>
       ) : (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.scroll, { paddingBottom: bottomPad }]} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#4F46E5']} tintColor={'#4F46E5'} />}>
@@ -351,12 +351,12 @@ const SalaryScreen = ({ navigation, route }) => {
           {/* Quick Stats */}
           <View style={styles.statsRow}>
             <View style={[styles.statCard, { backgroundColor: theme.card }]}>
-              <View style={[styles.statIcon, { backgroundColor: '#E1F5FE' }]}><Wallet color="#039BE5" size={18} /></View>
+              <View style={[styles.statIcon, { backgroundColor: tintBg('#039BE5', theme, '#E1F5FE') }]}><Wallet color="#039BE5" size={18} /></View>
               <Text style={[styles.statVal, { color: theme.text }]}>₹{(grossSalary * 12).toLocaleString('en-IN') || '---'}</Text>
               <Text style={[styles.statLabel, { color: theme.textLight }]}>Annual CTC Configured</Text>
             </View>
             <View style={[styles.statCard, { backgroundColor: theme.card }]}>
-              <View style={[styles.statIcon, { backgroundColor: '#E8F5E9' }]}><ArrowUpRight color="#2ECC71" size={18} /></View>
+              <View style={[styles.statIcon, { backgroundColor: tintBg('#2ECC71', theme, '#E8F5E9') }]}><ArrowUpRight color="#2ECC71" size={18} /></View>
               <Text style={[styles.statVal, { color: theme.text }]}>{salarySlips.length}</Text>
               <Text style={[styles.statLabel, { color: theme.textLight }]}>Slips Generated</Text>
             </View>
@@ -402,14 +402,14 @@ const SalaryScreen = ({ navigation, route }) => {
                   <View style={styles.slipEnd}>
                     <TouchableOpacity style={[styles.downloadBtn, { backgroundColor: theme.cardSoft, marginRight: moderateScale(8) }]} onPress={() => handleViewPdf(slip)} disabled={!!busy} accessibilityLabel="View salary slip">
                       {busy?.month === slip.month && busy.kind === 'view' ? (
-                        <ActivityIndicator size="small" color={COLORS.primaryDeep} />
+                        <ActivityIndicator size="small" color={iconColor(COLORS.primaryDeep, theme)} />
                       ) : (
                         <Eye color={theme.isDark ? theme.textLight : theme.textMuted} size={16} />
                       )}
                     </TouchableOpacity>
                     <TouchableOpacity style={[styles.downloadBtn, { backgroundColor: theme.cardSoft }]} onPress={() => handleDownloadPdf(slip)} disabled={!!busy} accessibilityLabel="Download salary slip">
                       {busy?.month === slip.month && busy.kind === 'download' ? (
-                        <ActivityIndicator size="small" color={COLORS.primaryDeep} />
+                        <ActivityIndicator size="small" color={iconColor(COLORS.primaryDeep, theme)} />
                       ) : (
                         <Download color={theme.isDark ? theme.textLight : theme.textMuted} size={16} />
                       )}

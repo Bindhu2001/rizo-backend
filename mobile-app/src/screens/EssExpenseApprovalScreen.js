@@ -5,7 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { moderateScale } from '../components/Theme';
 import { useTheme } from '../components/ThemeContext';
 import TeamAvatar from '../components/TeamAvatar';
-import { ExpenseApprovalsApi } from '../services/RevampApi';
+import { ExpenseApprovalsApi, ExpenseAttachmentApi, isWebsiteUpload, attachmentCacheName } from '../services/RevampApi';
 import { revampFileUrl } from '../constants/Config';
 import {
   EssScreen, SegTabs, StatusChip, Card, InfoRows, FileLink, ActionButton, EmptyState, ActionSheet, Loading,
@@ -13,6 +13,8 @@ import {
 } from '../components/EssUi';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
 import { expenseRowState } from '../services/ApprovalRules';
+import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { useMonthInPeriod } from '../services/WorkPeriod';
 
 // Approvals › Expense, the web employee login's ESS Approvals › Expense: the same /api/expenses queue and
 // authorize / approve / reject routes, role split, statuses and claim details (ExpenseDetailsModal).
@@ -60,7 +62,8 @@ export const ExpenseDetails = ({ row }) => {
         ...(row.expense_status === 'Rejected' && row.rejected_date
           ? [['Rejected By', row.rejected_by_name], ['Rejected On', fmtDate(row.rejected_date)], row.remarks_approved ? ['Rejection Remarks', row.remarks_approved] : null]
           : [['Approved By', row.approved_by_name], row.approved_date ? ['Approved On', fmtDate(row.approved_date)] : null, row.remarks_approved ? ['Approver Remarks', row.remarks_approved] : null]),
-        ['Attachment', file ? <FileLink url={file} label="View attachment" /> : '—'],
+        // A receipt uploaded on the website is shown only behind its login: fetched with the app's token instead
+        ['Attachment', file ? <FileLink url={file} label="View attachment" download={isWebsiteUpload(row.image) ? () => ExpenseAttachmentApi.download(row.emp_expenses_pkey, attachmentCacheName(row)) : undefined} /> : '—'],
       ]} />
     </>
   );
@@ -71,10 +74,14 @@ const EssExpenseApprovalScreen = ({ navigation, route }) => {
   const bottomPad = useFooterPadding();
   const theme = useTheme();
   const user = route.params?.user;
+  // Expenses not in the company's plan under plan control View only: claims can be viewed, not acted on
+  const viewOnly = usePlanViewOnly(user?.user_id, 'approvals.expense');
   const [empId, setEmpId] = useState(Number(user?.emp_pkey) || 0);
   const [tab, setTab] = useState('pending');
   // History: this month by default; Pending ignores the month so nothing waiting on you is hidden
   const [month, setMonth] = useState(currentMonth());
+  // Months = the employee's attendance-cycle months, joining to last working date (services/WorkPeriod.js)
+  useMonthInPeriod(user, month, setMonth, ALL);
   const [type, setType] = useState(ALL);
   const [status, setStatus] = useState(ALL);
   const [rows, setRows] = useState([]);
@@ -123,7 +130,7 @@ const EssExpenseApprovalScreen = ({ navigation, route }) => {
       ]} />
       <View style={s.actions}>
         <ActionButton label="View" outline onPress={() => setSheet({ row, action: null })} />
-        {tab === 'pending' && state.kind === 'pending' && (
+        {tab === 'pending' && state.kind === 'pending' && !viewOnly && (
           <>
             <ActionButton label={LABELS[state.primary]} tone={state.primary} soft onPress={() => setSheet({ row, action: state.primary })} />
             <ActionButton label="Reject" tone="reject" soft onPress={() => setSheet({ row, action: 'reject' })} />
@@ -136,6 +143,7 @@ const EssExpenseApprovalScreen = ({ navigation, route }) => {
   const act = sheet?.action;
   return (
     <EssScreen title="Expense Approvals" onBack={() => navigation.goBack()}>
+      <ViewOnlyBar visible={viewOnly} style={{ marginTop: moderateScale(8) }} />
       <SegTabs tabs={[{ key: 'pending', label: 'Pending' }, { key: 'history', label: 'History' }]} active={tab} onChange={(t) => { setTab(t); setType(ALL); setStatus(ALL); }} />
       <FilterBar filters={[
         tab === 'history' ? { key: 'month', kind: 'month', value: month, options: monthFilterOptions(), onChange: setMonth } : null,

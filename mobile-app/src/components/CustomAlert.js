@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, StyleSheet, Modal, TouchableOpacity, Platform } from 'react-native';
-import { Text } from './AppText';
+import { Text, tintBg, iconOnTint } from './AppText';
 import { CheckCircle, XCircle, AlertTriangle, Info, X } from 'lucide-react-native';
 import { SHADOWS, moderateScale } from './Theme';
 import { useTheme } from './ThemeContext';
@@ -76,15 +76,15 @@ const CustomAlert = ({ config, onClose }) => {
       <View style={[s.overlay, { backgroundColor: theme.modalOverlay }]}>
         <View style={[s.card, { backgroundColor: theme.card }]}>
 
-          {/* Icon ring */}
-          <View style={[s.iconOuter, { backgroundColor: outerBg }]}>
-            <View style={[s.iconInner, { backgroundColor: innerBg }]}>
-              <Icon color={iconColor} size={34} strokeWidth={1.8} />
+          {/* Icon ring — dark theme: dark tints of the alert colour, not the light rings */}
+          <View style={[s.iconOuter, { backgroundColor: tintBg(iconColor, theme, outerBg) }]}>
+            <View style={[s.iconInner, { backgroundColor: theme.isDark ? `${iconColor.slice(0, 7)}40` : innerBg }]}>
+              <Icon color={iconOnTint(iconColor, theme)} size={34} strokeWidth={1.8} />
             </View>
           </View>
 
           {/* Title */}
-          <Text style={[s.title, { color: titleColor }]}>{title}</Text>
+          <Text onTint style={[s.title, { color: titleColor }]}>{title}</Text>
 
           {/* Message */}
           {!!message && <Text style={[s.message, { color: theme.textLight }]}>{message}</Text>}

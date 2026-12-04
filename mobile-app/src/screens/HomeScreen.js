@@ -4,13 +4,13 @@ import {
   View, StyleSheet, TouchableOpacity, ScrollView,
   Image, Animated, Easing, Modal, ActivityIndicator, Dimensions, LayoutAnimation, UIManager, Platform, RefreshControl, BackHandler, AppState
 } from 'react-native';
-import { Text } from '../components/AppText';
+import { Text, PURPLE_SOFT_DARK, iconColor, tintBg } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Clock, MapPin, Bell, Briefcase, DollarSign, FileText,
   Calendar as CalendarIcon, Gift, Power, Fingerprint, History, Navigation, CloudOff,
-  CheckCircle, ClipboardList, ChevronRight, ChevronDown, ChevronUp, Camera, Timer
+  CheckCircle, ClipboardList, ChevronRight, ChevronDown, ChevronUp, Camera, Timer, Lock
 } from 'lucide-react-native';
 import axios from 'axios';
 import { format } from 'date-fns';
@@ -39,7 +39,8 @@ import NotificationManager from '../services/NotificationManager';
 import { refreshShiftReminders, getCachedShiftSchedule } from '../services/ShiftReminders';
 import { nextPunch, SHIFT_DATE_LOOKBACK_MS } from '../services/ShiftDate';
 import { syncEmployeeDetails } from '../services/EmployeeSync';
-import { loadMenuAccess, useMenuAccess, menuStatus, BLURRED_MESSAGE } from '../services/MenuAccess';
+import { loadMenuAccess, useMenuAccess, menuStatus, planBlock, opens, BLURRED_MESSAGE, BLURRED_NOTE } from '../services/MenuAccess';
+import { useWorkPeriod } from '../services/WorkPeriod';
 import { fetchServerDay, getCachedServerDay, getCachedServerPunches, mergePunches } from '../services/AllPunches';
 import { useTheme } from '../components/ThemeContext';
 
@@ -141,6 +142,9 @@ const HomeScreen = ({ navigation, route }) => {
     is_leave_hierarchy: user?.is_hierarchy == 1 || user?.is_hierarchy === true || user?.is_hierarchy === '1' || user?.is_hierarchy === 'true'
   });
   const menuAccess = useMenuAccess(user?.user_id);
+  // Loads the employee's work period early (joining / last working date, cycle months — services/WorkPeriod.js),
+  // so month lists and date pickers elsewhere open ready
+  useWorkPeriod(user);
   const [alertCfg, setAlertCfg] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [showLocationDisclosure, setShowLocationDisclosure] = useState(false);
@@ -335,11 +339,27 @@ const HomeScreen = ({ navigation, route }) => {
   // Client Visit (mobile menu 'customer-visits'): opens Visits, or — blurred — says why it can't
   const visitStatus = menuStatus(menuAccess, { key: 'customer-visits', route: 'Visits' });
   const visitMenu = {
-    blurred: visitStatus !== 'on',
-    onPress: () => (visitStatus === 'on'
+    blurred: !opens(visitStatus),
+    note: BLURRED_NOTE[visitStatus],
+    onPress: () => (opens(visitStatus)
       ? navigation.navigate('Visits', { user })
       : showAlert('info', BLURRED_MESSAGE[visitStatus].title, BLURRED_MESSAGE[visitStatus].message)),
   };
+  // A Home tile only the company's plan (and, for Salary, My Salary in Standard Menus) can lock: 'attendance'
+  // (Register), 'salary' (Payroll Report). View only opens it — these pages only show the employee's records.
+  const tileMenu = (key, route) => {
+    const block = planBlock(menuAccess, key);
+    const locked = block === 'plan' || block === 'off';
+    return {
+      blurred: locked,
+      note: locked ? BLURRED_NOTE[block] : null,
+      onPress: () => (locked
+        ? showAlert('info', BLURRED_MESSAGE[block].title, BLURRED_MESSAGE[block].message)
+        : navigation.navigate(route, { user })),
+    };
+  };
+  const salaryMenu = tileMenu('salary', 'Salary');
+  const attendanceMenu = tileMenu('attendance', 'Attendance');
 
   // ── Status ────────────────────────────────────────────────────────────────
   // A punch counts wherever it was made — biometric device, web or this phone (services/AllPunches.js). The
@@ -1016,6 +1036,7 @@ const HomeScreen = ({ navigation, route }) => {
       icon: '⏱️',
       text: isPunchedIn ? `You have worked ${hours}h ${minutes}m today.` : `You worked ${hours}h ${minutes}m today.`,
       color: '#0369A1',
+      darkColor: '#7DD3FC', // the same sky blue, light enough for the dark theme
     });
 
     return msgs;
@@ -1109,7 +1130,7 @@ const HomeScreen = ({ navigation, route }) => {
             {/* Action title: the next action — grey during the 1-minute gap after a punch (edited by Bindhu 28-11-2026: the
                 status line above already says "Checked in at …", so the title doesn't repeat it, and the button only
                 says "Please wait 0:42") */}
-            <Text style={[styles.punchActionTitle, { color: punching || cooldownMs > 0 ? theme.textMuted : (isPunchedIn ? '#E91E63' : '#39B54A') }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+            <Text style={[styles.punchActionTitle, { color: punching || cooldownMs > 0 ? theme.textMuted : (isPunchedIn ? '#E91E63' : (theme.isDark ? '#39B54A' : '#1E7B34')) }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
               {punching
                 ? (punchingType === 'OUT' ? 'Checking Out…' : 'Checking In…')
                 : (isPunchedIn ? 'Check Out' : 'Check In')}
@@ -1216,20 +1237,20 @@ const HomeScreen = ({ navigation, route }) => {
 
         {/* 2×2 GRID */}
         <View style={styles.grid}>
-          <TouchableOpacity style={[styles.gridCard, { backgroundColor: theme.card }]} activeOpacity={0.7} onPress={() => navigation.navigate('Attendance', { user })}>
-            <View style={[styles.gridIcon, { backgroundColor: '#E3F2FD' }]}>
-              <Clock color="#2196F3" size={20} />
+          <TouchableOpacity style={[styles.gridCard, { backgroundColor: theme.card }, attendanceMenu.blurred && styles.blurred]} activeOpacity={0.7} onPress={attendanceMenu.onPress}>
+            <View style={[styles.gridIcon, { backgroundColor: tintBg('#2196F3', theme, '#E3F2FD') }]}>
+              {attendanceMenu.blurred ? <Lock color={theme.textMuted} size={20} /> : <Clock color="#2196F3" size={20} />}
             </View>
             <Text style={[styles.gridVal, { color: theme.text }]}>Attendance</Text>
-            <Text style={[styles.gridLabel, { color: theme.textLight }]}>View History</Text>
+            <Text style={[styles.gridLabel, { color: theme.textLight }]} numberOfLines={2}>{attendanceMenu.note || 'View History'}</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={[styles.gridCard, { backgroundColor: theme.card }]} activeOpacity={0.7} onPress={() => navigation.navigate('Salary', { user })}>
-            <View style={[styles.gridIcon, { backgroundColor: '#FFF9C4' }]}>
-              <DollarSign color="#F1C40F" size={20} />
+          <TouchableOpacity style={[styles.gridCard, { backgroundColor: theme.card }, salaryMenu.blurred && styles.blurred]} activeOpacity={0.7} onPress={salaryMenu.onPress}>
+            <View style={[styles.gridIcon, { backgroundColor: tintBg('#F1C40F', theme, '#FFF9C4') }]}>
+              {salaryMenu.blurred ? <Lock color={theme.textMuted} size={20} /> : <DollarSign color="#F1C40F" size={20} />}
             </View>
             <Text style={[styles.gridVal, { color: theme.text }]}>Salary</Text>
-            <Text style={[styles.gridLabel, { color: theme.textLight }]}>Check Payroll</Text>
+            <Text style={[styles.gridLabel, { color: theme.textLight }]} numberOfLines={2}>{salaryMenu.note || 'Check Payroll'}</Text>
           </TouchableOpacity>
 
         </View>
@@ -1246,12 +1267,12 @@ const HomeScreen = ({ navigation, route }) => {
             <View style={styles.visitIconBox}>
               <Navigation color="#FFF" size={20} />
             </View>
-            <View>
-              <Text style={[styles.visitBtnTitle, { color: theme.text }]}>Client Visit</Text>
-              <Text style={[styles.visitBtnSub, { color: theme.textLight }]}>Track your client meetings</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.visitBtnTitle, { color: theme.text }]} numberOfLines={1}>Client Visit</Text>
+              <Text style={[styles.visitBtnSub, { color: theme.textLight }]} numberOfLines={2}>{visitMenu.note || 'Track your client meetings'}</Text>
             </View>
           </View>
-          <ChevronRight color={theme.textLight} size={20} />
+          {visitMenu.blurred ? <Lock color={theme.textMuted} size={18} /> : <ChevronRight color={theme.textLight} size={20} />}
         </TouchableOpacity>
 
         {/* MY TEAM — only for someone with a team they authorise / approve leave for */}
@@ -1261,7 +1282,7 @@ const HomeScreen = ({ navigation, route }) => {
         <View style={[styles.eventsSection, { backgroundColor: theme.card }]}>
           <TouchableOpacity style={styles.eventsHeader} onPress={toggleEvents} activeOpacity={0.8}>
             <View style={styles.eventsHeaderLeft}>
-              <CalendarIcon color={COLORS.primaryDeep} size={20} />
+              <CalendarIcon color={iconColor(COLORS.primaryDeep, theme)} size={20} />
               <Text style={[styles.eventsSectionTitle, { color: theme.text }]}>Upcoming Events</Text>
             </View>
             {eventsOpen
@@ -1426,7 +1447,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     backgroundColor: '#FFF', borderRadius: moderateScale(24), padding: moderateScale(20), marginBottom: moderateScale(24), ...SHADOWS.light
   },
-  visitButtonLeft: { flexDirection: 'row', alignItems: 'center' },
+  visitButtonLeft: { flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: moderateScale(8) },
   visitIconBox: { width: moderateScale(44), height: moderateScale(44), borderRadius: moderateScale(14), backgroundColor: COLORS.primaryDeep, justifyContent: 'center', alignItems: 'center', marginRight: moderateScale(16) },
   visitBtnTitle: { fontSize: moderateScale(16), fontWeight: '900', color: COLORS.text, marginBottom: 2 },
   visitBtnSub: { fontSize: moderateScale(11), color: COLORS.textLight, fontWeight: '600' },

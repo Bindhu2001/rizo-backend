@@ -130,7 +130,7 @@ const SwipeToPunch = ({
   let buttonColor = isPunchedIn ? '#E91E63' : '#39B54A';
   let textColor = theme.isDark
     ? (isPunchedIn ? '#F8BBD0' : '#A5D6A7')
-    : (isPunchedIn ? '#8E7D8A' : '#39B54A');
+    : (isPunchedIn ? '#7A6876' : '#1E7B34'); // light theme: deep enough to read on the pale track
 
   let textVal = isPunchedIn ? 'SWIPE TO CHECK OUT' : 'SWIPE TO CHECK IN';
   if (loading) {

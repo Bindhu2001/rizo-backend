@@ -1,9 +1,9 @@
 ﻿import React, { useState, useCallback, useEffect } from 'react';
 import {
   View, StyleSheet, TouchableOpacity,
-  ActivityIndicator, Modal, Dimensions, Platform, RefreshControl, BackHandler, Linking
+  ActivityIndicator, Modal, Dimensions, Platform, RefreshControl, BackHandler
 } from 'react-native';
-import { Text, TextInput } from '../components/AppText';
+import { Text, TextInput, badgeBg, iconColor, darkOnLight } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -19,11 +19,16 @@ import axios from 'axios';
 import { useFocusEffect } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
 import AttachmentSourceSheet from '../components/AttachmentSourceSheet';
+import FileThumbnail from '../components/FileThumbnail';
+import { useAttachmentOpener } from '../components/ImagePreview';
 import { pickPhotoAttachment, takePhotoAttachment, MAX_ATTACHMENT_BYTES } from '../services/AttachmentPicker';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 import { API_ENDPOINTS, IMAGE_ROOT } from '../constants/Config';
 import { FilterBar, ALL, valueFilterOptions, monthOf, rangeInMonth, fmtMonth } from '../components/EssUi';
+import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
+import { useWorkPeriod, dateLimits } from '../services/WorkPeriod';
 
 // Uploaded attachments are stored under a company-code folder derived the
 // same way the backend does: the alphabetic prefix of the login user_id
@@ -104,9 +109,10 @@ const HistoryCard = ({ item, onCancel, cancelling, userId }) => {
   const canCancel = norm === 'applied' || norm === 'pending' || norm === 'p';
   const fileName = (item.file_name || '').split(',')[0].trim();
 
+  // A photo opens in the app, a PDF outside it (components/ImagePreview.js)
+  const { open: openFile, viewer } = useAttachmentOpener();
   const openAttachment = () => {
-    const url = `${IMAGE_ROOT}/leaveupload/${companyFolder(userId)}/${fileName}`;
-    Linking.openURL(url).catch(() => {});
+    openFile(`${IMAGE_ROOT}/leaveupload/${companyFolder(userId)}/${fileName}`, fileName);
   };
 
   return (
@@ -185,8 +191,8 @@ const HistoryCard = ({ item, onCancel, cancelling, userId }) => {
             </View>
 
             {/* Status Tag */}
-            <View style={[hc.statusTag, { backgroundColor: sc.bg }]}>
-              <Text style={[hc.statusTagText, { color: sc.text }]}>{statusLabel(item.leave_status)}</Text>
+            <View style={[hc.statusTag, { backgroundColor: badgeBg(sc.text, sc.bg, theme) }]}>
+              <Text onPurple style={[hc.statusTagText, { color: sc.text }]}>{statusLabel(item.leave_status)}</Text>
             </View>
 
             {/* Attachment */}
@@ -200,6 +206,7 @@ const HistoryCard = ({ item, onCancel, cancelling, userId }) => {
                 <Text style={[hc.fileChipText, { color: theme.textLight }]}>View Attachment</Text>
               </TouchableOpacity>
             )}
+            {!!fileName && viewer}
 
             {/* Cancel Button — only for Applied / Pending */}
             {canCancel && (
@@ -211,7 +218,7 @@ const HistoryCard = ({ item, onCancel, cancelling, userId }) => {
               >
                 {cancelling
                   ? <ActivityIndicator size="small" color="#DC2626" />
-                  : <Text style={hc.cancelBtnText}>Cancel Leave</Text>}
+                  : <Text onTint style={hc.cancelBtnText}>Cancel Leave</Text>}
               </TouchableOpacity>
             )}
           </View>
@@ -267,28 +274,7 @@ const hc = StyleSheet.create({
 });
 
 // ─── File Thumbnail ───────────────────────────────────────────────────────────
-const FileThumbnail = ({ file, onRemove }) => {
-  const theme = useTheme();
-  const isPDF = file.mimeType === 'application/pdf' || file.name?.endsWith('.pdf');
-  return (
-    <View style={ft.wrap}>
-      <View style={[ft.thumb, { backgroundColor: theme.cardSoft, borderColor: theme.border }, isPDF && { backgroundColor: '#FEE2E2' }]}>
-        {isPDF ? <FileText color="#DC2626" size={22} /> : <Text style={ft.ext}>{file.name?.split('.').pop()?.toUpperCase()}</Text>}
-        <TouchableOpacity style={ft.remove} onPress={onRemove}>
-          <X color="#FFF" size={10} />
-        </TouchableOpacity>
-      </View>
-      <Text style={[ft.name, { color: theme.textLight }]} numberOfLines={1}>{file.name}</Text>
-    </View>
-  );
-};
-const ft = StyleSheet.create({
-  wrap: { width: moderateScale(72), marginRight: moderateScale(10), alignItems: 'center', overflow: 'visible', paddingTop: moderateScale(10) },
-  thumb: { width: moderateScale(64), height: moderateScale(64), borderRadius: moderateScale(10), backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: '#E5E7EB', overflow: 'visible' },
-  ext: { fontSize: moderateScale(11), fontWeight: '900', color: '#1D4ED8' },
-  name: { fontSize: moderateScale(9), color: '#6B7280', marginTop: 4, textAlign: 'center', maxWidth: 70 },
-  remove: { position: 'absolute', top: -8, right: -8, width: moderateScale(22), height: moderateScale(22), borderRadius: moderateScale(11), backgroundColor: '#EF4444', justifyContent: 'center', alignItems: 'center' },
-});
+// The attached-file thumbnail (photo preview, tap for full size): components/FileThumbnail.js
 
 // ─── Calendar Modal ──────────────────────────────────────────────────────────
 // Today on the phone's own calendar, as 'YYYY-MM-DD' (not toISOString, which is UTC)
@@ -297,7 +283,8 @@ const localToday = () => {
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
 };
 
-const CalendarModal = ({ visible, selectedDate, onClose, onConfirm, minDate }) => {
+// minDate / maxDate: the employee's joining and last working dates (services/WorkPeriod.js dateLimits)
+const CalendarModal = ({ visible, selectedDate, onClose, onConfirm, minDate, maxDate }) => {
   const theme = useTheme();
   const [currentMonth, setCurrentMonth] = useState(selectedDate ? new Date(selectedDate) : new Date());
 
@@ -311,9 +298,11 @@ const CalendarModal = ({ visible, selectedDate, onClose, onConfirm, minDate }) =
   const minYM = minDate ? minDate.slice(0, 7) : null;
   const curYM = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}`;
   const atMinMonth = !!minYM && curYM <= minYM;
+  const maxYM = maxDate ? maxDate.slice(0, 7) : null;
+  const atMaxMonth = !!maxYM && curYM >= maxYM;
 
   const prevMonth = () => { if (!atMinMonth) setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1)); };
-  const nextMonth = () => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1));
+  const nextMonth = () => { if (!atMaxMonth) setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1)); };
 
   const handleSelect = (d) => {
     const yyyy = currentMonth.getFullYear();
@@ -331,7 +320,7 @@ const CalendarModal = ({ visible, selectedDate, onClose, onConfirm, minDate }) =
           <View style={cal.header}>
             <TouchableOpacity onPress={prevMonth} style={[cal.arrowBtn, atMinMonth && { opacity: 0.25 }]} disabled={atMinMonth}><ChevronLeft color={theme.text} size={24} /></TouchableOpacity>
             <Text style={[cal.headerTitle, { color: theme.text }]}>{monthNames[currentMonth.getMonth()]} {currentMonth.getFullYear()}</Text>
-            <TouchableOpacity onPress={nextMonth} style={cal.arrowBtn}><ChevronRight color={theme.text} size={24} /></TouchableOpacity>
+            <TouchableOpacity onPress={nextMonth} style={[cal.arrowBtn, atMaxMonth && { opacity: 0.25 }]} disabled={atMaxMonth}><ChevronRight color={theme.text} size={24} /></TouchableOpacity>
           </View>
           <View style={[cal.daysHeader, { borderBottomColor: theme.divider }]}>
             {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(x => <Text key={x} style={[cal.dhText, { color: theme.textLight }]}>{x}</Text>)}
@@ -343,7 +332,7 @@ const CalendarModal = ({ visible, selectedDate, onClose, onConfirm, minDate }) =
               // Today: a ring (the picked date keeps the filled circle)
               const isToday = !!d && !isSelected && dateStr === localToday();
               const todayColor = theme.isDark ? '#A78BFA' : COLORS.primaryDeep;
-              const isDisabled = !d || (minDate && dateStr < minDate);
+              const isDisabled = !d || (minDate && dateStr < minDate) || (maxDate && dateStr > maxDate);
               return (
                 <TouchableOpacity
                   key={i}
@@ -486,6 +475,16 @@ const LeaveScreen = ({ navigation, route }) => {
   const [cancellingId, setCancellingId] = useState(null);
 
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
+  // Leave not in the company's plan under plan control View only: balances and history only (components/PlanViewOnly.js)
+  const viewOnly = usePlanViewOnly(user?.user_id, 'requests.leave');
+  // The employee's joining / last working dates (date picker limits) and cycle months (history filter) — services/WorkPeriod.js
+  const period = useWorkPeriod(user);
+  const limits = dateLimits(period);
+  const blockViewOnly = () => {
+    if (!viewOnly) return false;
+    showAlert('info', VIEW_ONLY_MESSAGE.title, VIEW_ONLY_MESSAGE.message);
+    return true;
+  };
 
   const resetApplyForm = () => {
     // Authorised/Approved-by are left alone — they're auto-defaulted from
@@ -579,6 +578,7 @@ const LeaveScreen = ({ navigation, route }) => {
   };
 
   const handleCancelLeave = (leaveId) => {
+    if (blockViewOnly()) return;
     showAlert('warning', 'Cancel Leave', 'Are you sure you want to cancel this leave?', [
       { text: 'No', style: 'cancel' },
       {
@@ -713,6 +713,7 @@ const LeaveScreen = ({ navigation, route }) => {
 
   // ── Submit ───────────────────────────────────────────────────────────────────
   const handleSubmit = async () => {
+    if (blockViewOnly()) return;
     if (!selectedLeave) { showAlert('warning', 'Leave Type Required', 'Please select a leave type to continue.'); return; }
     if (!fromDate.trim()) { showAlert('warning', 'Date Required', 'Please enter a From Date.'); return; }
     if (!reason.trim()) { showAlert('warning', 'Missing Reason', 'Please provide a reason for your leave.'); return; }
@@ -789,8 +790,9 @@ const LeaveScreen = ({ navigation, route }) => {
   const DashboardView = () => (
     <View style={{ flex: 1 }}>
       <LeaveHeader title="Leaves" onBack={() => navigation.goBack()} theme={theme} />
+      <ViewOnlyBar visible={viewOnly} />
       {loading ? (
-        <ActivityIndicator size="large" color={COLORS.primaryDeep} style={{ marginTop: 60 }} />
+        <ActivityIndicator size="large" color={iconColor(COLORS.primaryDeep, theme)} style={{ marginTop: 60 }} />
       ) : (
         <ScrollView contentContainerStyle={[s.scroll, { paddingBottom: bottomPad }]} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#4F46E5']} tintColor={'#4F46E5'} />}>
           {leaveBalances.map((item, idx) => {
@@ -800,7 +802,7 @@ const LeaveScreen = ({ navigation, route }) => {
             const total = taken + bal;
             const barColor = BAR_COLORS[idx % BAR_COLORS.length];
             return (
-              <TouchableOpacity key={item.leave_id} style={[s.balCard, { backgroundColor: theme.card }]} onPress={() => { resetApplyForm(); setSelectedLeave(item); setView('APPLY'); }}>
+              <TouchableOpacity key={item.leave_id} style={[s.balCard, { backgroundColor: theme.card }]} onPress={() => { if (blockViewOnly()) return; resetApplyForm(); setSelectedLeave(item); setView('APPLY'); }}>
                 <View style={[s.balBar, { backgroundColor: barColor }]} />
                 <View style={s.balBody}>
                   <View style={{ flex: 1 }}>
@@ -808,7 +810,7 @@ const LeaveScreen = ({ navigation, route }) => {
                     <Text style={[s.balUsed, { color: theme.textMuted }]}>{taken} used · {total} total</Text>
                   </View>
                   <View style={s.balRight}>
-                    <Text style={[s.balBalance, { color: barColor }]}>{bal}</Text>
+                    <Text style={[s.balBalance, { color: theme.isDark ? barColor : darkOnLight(barColor, 0.25) }]}>{bal}</Text>
                     <Text style={[s.balBalLabel, { color: theme.textMuted }]}>remaining</Text>
                   </View>
                   <ChevronRight color={theme.textMuted} size={18} style={{ marginLeft: moderateScale(6) }} />
@@ -877,7 +879,7 @@ const LeaveScreen = ({ navigation, route }) => {
             <Text style={[s.label, { color: theme.textMuted }]}>Available Date{compOff.dates.length > 0 || compOff.manual ? ' *' : ''}</Text>
             {compOff.loading ? (
               <View style={[s.inputRow, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}>
-                <ActivityIndicator size="small" color={COLORS.primaryDeep} />
+                <ActivityIndicator size="small" color={iconColor(COLORS.primaryDeep, theme)} />
                 <Text style={[s.inputVal, { color: theme.textMuted, marginLeft: 8, flex: 1 }]}>Checking available dates…</Text>
               </View>
             ) : compOff.dates.length > 0 ? (
@@ -888,8 +890,8 @@ const LeaveScreen = ({ navigation, route }) => {
                 <ChevronDown color={theme.textMuted} size={16} />
               </TouchableOpacity>
             ) : (
-              <View style={[s.inputRow, { backgroundColor: '#FEF3C7', borderColor: '#D97706' }]}>
-                <Text style={[s.inputVal, { color: '#92400E', flex: 1 }]}>No Comp Off available date for this date</Text>
+              <View style={[s.inputRow, { backgroundColor: theme.isDark ? '#D9770626' : '#FEF3C7', borderColor: '#D97706' }]}>
+                <Text style={[s.inputVal, { color: theme.isDark ? '#FCD34D' : '#92400E', flex: 1 }]}>No Comp Off available date for this date</Text>
               </View>
             )}
           </View>
@@ -899,8 +901,8 @@ const LeaveScreen = ({ navigation, route }) => {
         <View style={s.inputBox}>
           <Text style={[s.label, { color: theme.textMuted }]}>Authorised By *</Text>
           {authorizedByList.length === 0 ? (
-            <View style={[s.inputRow, { backgroundColor: '#FEF3C7', borderColor: '#D97706' }]}>
-              <Text style={[s.inputVal, { color: '#92400E' }]}>Not assigned — contact HR</Text>
+            <View style={[s.inputRow, { backgroundColor: theme.isDark ? '#D9770626' : '#FEF3C7', borderColor: '#D97706' }]}>
+              <Text style={[s.inputVal, { color: theme.isDark ? '#FCD34D' : '#92400E' }]}>Not assigned — contact HR</Text>
             </View>
           ) : authorizedByList.length === 1 ? (
             <View style={[s.inputRow, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}>
@@ -918,8 +920,8 @@ const LeaveScreen = ({ navigation, route }) => {
         <View style={s.inputBox}>
           <Text style={[s.label, { color: theme.textMuted }]}>Approved By *</Text>
           {approvedByList.length === 0 ? (
-            <View style={[s.inputRow, { backgroundColor: '#FEF3C7', borderColor: '#D97706' }]}>
-              <Text style={[s.inputVal, { color: '#92400E' }]}>Not assigned — contact HR</Text>
+            <View style={[s.inputRow, { backgroundColor: theme.isDark ? '#D9770626' : '#FEF3C7', borderColor: '#D97706' }]}>
+              <Text style={[s.inputVal, { color: theme.isDark ? '#FCD34D' : '#92400E' }]}>Not assigned — contact HR</Text>
             </View>
           ) : (
             <TouchableOpacity style={[s.inputRow, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]} onPress={() => setShowAppPicker(true)}>
@@ -976,7 +978,7 @@ const LeaveScreen = ({ navigation, route }) => {
         {/* File attachment */}
         {attachedFiles.length === 0 && (
           <TouchableOpacity style={s.addFilesBtn} onPress={pickFile}>
-            <Paperclip color={COLORS.primaryDeep} size={14} />
+            <Paperclip color={iconColor(COLORS.primaryDeep, theme)} size={14} />
             <Text style={s.addFilesText}> Add file  (JPG, JPEG, PDF)</Text>
           </TouchableOpacity>
         )}
@@ -999,7 +1001,8 @@ const LeaveScreen = ({ navigation, route }) => {
       <CalendarModal
         visible={!!calendarTarget}
         selectedDate={calendarTarget === 'FROM' ? fromDate : toDate}
-        minDate={user?.joining_date || undefined}
+        minDate={limits.minDate || user?.joining_date || undefined}
+        maxDate={limits.maxDate}
         onClose={() => setCalendarTarget(null)}
         onConfirm={(val) => {
           if (calendarTarget === 'FROM') {
@@ -1113,7 +1116,7 @@ const LeaveScreen = ({ navigation, route }) => {
           </View>
         )}
         {histLoading ? (
-          <ActivityIndicator size="large" color={COLORS.primaryDeep} style={{ marginTop: 60 }} />
+          <ActivityIndicator size="large" color={iconColor(COLORS.primaryDeep, theme)} style={{ marginTop: 60 }} />
         ) : shown.length === 0 ? (
           <View style={s.emptyWrap}>
             <Clock color={theme.textMuted} size={48} />

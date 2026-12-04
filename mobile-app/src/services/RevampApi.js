@@ -153,6 +153,19 @@ const downloadToCache = async (path, fileName, failMessage) => {
 
 // Salary slips from rizo-revamp (DigitalOcean companies): approved months only, and the PDF made by the
 // server with the same design as the web employee login's Download PDF.
+// What the company's plan allows in the app: { lock: null | 'no-plan' | 'plan-ended',
+// items: { 'customer-visits': null | 'not-in-plan' | 'view-only' | 'menu-off', ... } } (services/MenuAccess.js).
+// New-server companies only.
+export const PlanAccessApi = {
+  get: () => request('get', '/plan-access'),
+};
+
+// The employee's joining date, last approved working date and attendance-cycle months:
+// { today, joiningDate, lastWorkingDate, months: [{ month, start, end }] } (services/WorkPeriod.js). New-server companies only.
+export const WorkPeriodApi = {
+  get: () => request('get', '/work-period'),
+};
+
 export const PayslipsApi = {
   list: () => request('get', '/payslips'),
   // Saves the PDF into the cache folder and returns its file uri
@@ -230,6 +243,19 @@ export const ExpenseApprovalsApi = {
   queue: (empFkey) => web('get', `/expenses?authorizerFkey=${empFkey}&approverFkey=${empFkey}`),
   // action: authorize | approve | reject
   act: (id, action, remarks) => web('put', `/expenses/${id}/${action}`, { remarks: remarks || '' }),
+};
+
+// An expense receipt uploaded on the website (stored as /uploads/..., shown only behind the website login): saved
+// into the cache folder with the login token, for the claim's own employee or its authoriser / approver.
+// Returns the file uri. My Expense and Approvals › Expense (components/ImagePreview.js).
+export const ExpenseAttachmentApi = {
+  download: (id, fileName) => downloadToCache(`/expense/${id}/attachment`, fileName, 'Could not open the attachment'),
+};
+export const isWebsiteUpload = (stored) => /^\/uploads\//.test(String(stored || '').trim());
+// The cache file name for a claim's receipt: one per claim, keeping the file type (expense_123.jpg)
+export const attachmentCacheName = (row) => {
+  const ext = ((String(row?.image || '').split('?')[0].match(/\.([A-Za-z0-9]+)$/) || [])[1] || '').toLowerCase();
+  return `expense_${row?.emp_expenses_pkey}${ext ? `.${ext}` : ''}`;
 };
 
 export const AdvanceLoanApi = {

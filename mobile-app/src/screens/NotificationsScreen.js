@@ -1,6 +1,6 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Modal, Image, RefreshControl } from 'react-native';
-import { Text } from '../components/AppText';
+import { Text, badgeBg, iconColor, iconOnPurple, PURPLE_SOFT_DARK, tintBg } from '../components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
 import {
@@ -11,6 +11,7 @@ import { COLORS, SIZES, SHADOWS , moderateScale } from '../components/Theme';
 import { useTheme } from '../components/ThemeContext';
 import { getLoggedUser, getNotificationsLocal, markNotificationsAsReadLocal } from '../services/LocalDB';
 import NotificationManager from '../services/NotificationManager';
+import { useMenuAccess, notificationShown } from '../services/MenuAccess';
 
 // ─── Inline Calendar Picker ───────────────────────────────────────────────────
 const DatePickerModal = ({ visible, selectedDate, onClose, onConfirm }) => {
@@ -108,6 +109,7 @@ const NotificationsScreen = ({ navigation }) => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [user, setUser] = useState(null);
+  const menuAccess = useMenuAccess(user?.user_id);
   const [selectedDate, setSelectedDate] = useState(null);
   const [showCalendar, setShowCalendar] = useState(false);
   const [selectedNotif, setSelectedNotif] = useState(null);
@@ -159,9 +161,11 @@ const NotificationsScreen = ({ navigation }) => {
     if (isNaN(d.getTime())) return String(iso || '').slice(0, 10);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   };
+  // A notification whose menu the company's plan locks is not listed (services/MenuAccess.js notificationShown)
+  const inPlan = notifications.filter((n) => notificationShown(menuAccess, n.type));
   const filteredNotifications = selectedDate
-    ? notifications.filter(n => n.created_at && localDay(n.created_at) === selectedDate)
-    : notifications;
+    ? inPlan.filter(n => n.created_at && localDay(n.created_at) === selectedDate)
+    : inPlan;
 
   const unreadCount = filteredNotifications.filter(n => n.is_read === 0).length;
 
@@ -183,10 +187,10 @@ const NotificationsScreen = ({ navigation }) => {
 
   const getBgColorForType = (message) => {
     const msg = message.toLowerCase();
-    if (msg.includes('approve')) return '#E8F5E9';
-    if (msg.includes('reject')) return '#FFF0F0';
-    if (msg.includes('expense')) return '#E3F2FD';
-    return '#FFF3E0';
+    if (msg.includes('approve')) return tintBg('#2ECC71', theme, '#E8F5E9');
+    if (msg.includes('reject')) return tintBg('#F44336', theme, '#FFF0F0');
+    if (msg.includes('expense')) return tintBg('#3498DB', theme, '#E3F2FD');
+    return tintBg('#FF9800', theme, '#FFF3E0');
   };
 
   const formatTime = (isoString) => {
@@ -206,7 +210,7 @@ const NotificationsScreen = ({ navigation }) => {
     const isUnread = item.is_read === 0;
     return (
       <TouchableOpacity
-        style={[styles.notifCard, { backgroundColor: theme.card, borderColor: theme.border }, isUnread && styles.unreadNotif]}
+        style={[styles.notifCard, { backgroundColor: theme.card, borderColor: theme.border }, isUnread && styles.unreadNotif, isUnread && theme.isDark && { backgroundColor: PURPLE_SOFT_DARK, borderColor: '#7C3AED66' }]}
         activeOpacity={0.7}
         onPress={() => handleNotifClick(item)}
       >
@@ -218,7 +222,7 @@ const NotificationsScreen = ({ navigation }) => {
           <Text style={[styles.notifTitle, { color: theme.text }, isUnread && styles.unreadTitle]} numberOfLines={3}>{item.title}</Text>
           <Text style={[styles.notifTime, { color: theme.textMuted }]}>{formatTime(item.created_at)}</Text>
         </View>
-        {isUnread && <View style={styles.unreadDot} />}
+        {isUnread && <View style={[styles.unreadDot, theme.isDark && { backgroundColor: theme.primaryDeep }]} />}
       </TouchableOpacity>
     );
   };
@@ -242,11 +246,11 @@ const NotificationsScreen = ({ navigation }) => {
       {/* Active date filter chip */}
       {selectedDate && (
         <View style={styles.filterBar}>
-          <View style={styles.filterChip}>
-            <Calendar color={COLORS.primaryDeep} size={13} />
-            <Text style={styles.filterChipText}>{formatDateLabel(selectedDate)}</Text>
+          <View style={[styles.filterChip, { backgroundColor: badgeBg(COLORS.primaryDeep, '#F3E8FF', theme) }]}>
+            <Calendar color={iconOnPurple(COLORS.primaryDeep, theme)} size={13} />
+            <Text onPurple style={styles.filterChipText}>{formatDateLabel(selectedDate)}</Text>
             <TouchableOpacity onPress={() => setSelectedDate(null)} style={styles.filterClearBtn}>
-              <X color={COLORS.primaryDeep} size={13} />
+              <X color={iconOnPurple(COLORS.primaryDeep, theme)} size={13} />
             </TouchableOpacity>
           </View>
         </View>
@@ -261,7 +265,7 @@ const NotificationsScreen = ({ navigation }) => {
 
       {loading ? (
         <View style={styles.emptyGroup}>
-          <ActivityIndicator size="large" color={COLORS.primaryDeep} />
+          <ActivityIndicator size="large" color={iconColor(COLORS.primaryDeep, theme)} />
         </View>
       ) : (
         <FlatList

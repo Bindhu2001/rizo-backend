@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View, TouchableOpacity, StyleSheet, ActivityIndicator, Platform, Modal } from 'react-native';
 import { ScanLine, Camera, Image as ImageIcon } from 'lucide-react-native';
-import { Text } from './AppText';
+import { Text, badgeBg, iconColor, iconOnPurple } from './AppText';
 import { moderateScale } from './Theme';
 import { useTheme } from './ThemeContext';
 import { pickPhotoAttachment, takePhotoAttachment } from '../services/AttachmentPicker';
@@ -57,9 +57,9 @@ const SignupScan = ({ scan, companyCode, now, onFill, onDocument, allow }) => {
 
   return (
     <View style={s.wrap}>
-      <TouchableOpacity style={[s.btn, busy && { opacity: 0.6 }]} disabled={busy} onPress={() => setChoosing(true)} accessibilityRole="button" accessibilityLabel={spec.button}>
-        {busy ? <ActivityIndicator size="small" color={PURPLE} /> : <ScanLine color={PURPLE} size={18} />}
-        <Text style={s.btnText}>{busy ? 'Reading…' : spec.button}</Text>
+      <TouchableOpacity style={[s.btn, { backgroundColor: badgeBg(PURPLE, '#F5F0FF', theme) }, busy && { opacity: 0.6 }]} disabled={busy} onPress={() => setChoosing(true)} accessibilityRole="button" accessibilityLabel={spec.button}>
+        {busy ? <ActivityIndicator size="small" color={iconOnPurple(PURPLE, theme)} /> : <ScanLine color={iconOnPurple(PURPLE, theme)} size={18} />}
+        <Text onPurple style={s.btnText}>{busy ? 'Reading…' : spec.button}</Text>
       </TouchableOpacity>
 
       {(state?.status === 'failed' || state?.status === 'done') && (
@@ -86,7 +86,7 @@ const SignupScan = ({ scan, companyCode, now, onFill, onDocument, allow }) => {
             <Text style={[s.sheetTitle, { color: theme.text }]}>{spec.button}</Text>
             {[['Take Photo', Camera, takePhotoAttachment], ['Photo Library', ImageIcon, pickPhotoAttachment]].map(([label, Icon, pick]) => (
               <TouchableOpacity key={label} style={[s.row, { borderColor: theme.border }]} onPress={() => choose(pick)} accessibilityLabel={label}>
-                <Icon color={PURPLE} size={20} />
+                <Icon color={iconColor(PURPLE, theme)} size={20} />
                 <Text style={[s.rowText, { color: theme.text }]}>{label}</Text>
               </TouchableOpacity>
             ))}

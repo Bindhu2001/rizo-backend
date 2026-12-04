@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Modal, TouchableOpacity, StyleSheet } from 'react-native';
 import { Image as ImageIcon, FileText, Camera } from 'lucide-react-native';
-import { Text } from './AppText';
+import { Text, tintBg, iconOnTint } from './AppText';
 import { COLORS, moderateScale } from './Theme';
 import { useTheme } from './ThemeContext';
 import { useFooterPadding } from './KeyboardDoneBar';
@@ -21,7 +21,7 @@ const AttachmentSourceSheet = ({ visible, onCamera, cameraNote = 'Photograph the
 
           {!!onCamera && (
             <TouchableOpacity style={[s.row, { borderColor: theme.border }]} onPress={onCamera} activeOpacity={0.8} accessibilityLabel="Take Photo">
-              <View style={[s.iconWrap, { backgroundColor: '#DCFCE7' }]}><Camera color="#15803D" size={20} /></View>
+              <View style={[s.iconWrap, { backgroundColor: tintBg('#15803D', theme, '#DCFCE7') }]}><Camera color={iconOnTint('#15803D', theme)} size={20} /></View>
               <View style={{ flex: 1 }}>
                 <Text style={[s.rowTitle, { color: theme.text }]}>Take Photo</Text>
                 <Text style={[s.rowNote, { color: theme.textMuted }]}>{cameraNote}</Text>
@@ -30,7 +30,7 @@ const AttachmentSourceSheet = ({ visible, onCamera, cameraNote = 'Photograph the
           )}
 
           <TouchableOpacity style={[s.row, { borderColor: theme.border }]} onPress={onPhotos} activeOpacity={0.8} accessibilityLabel="Photo Library">
-            <View style={[s.iconWrap, { backgroundColor: '#EDE9FE' }]}><ImageIcon color={COLORS.primaryDeep} size={20} /></View>
+            <View style={[s.iconWrap, { backgroundColor: tintBg(COLORS.primaryDeep, theme, '#EDE9FE') }]}><ImageIcon color={iconOnTint(COLORS.primaryDeep, theme)} size={20} /></View>
             <View style={{ flex: 1 }}>
               <Text style={[s.rowTitle, { color: theme.text }]}>Photo Library</Text>
               <Text style={[s.rowNote, { color: theme.textMuted }]}>Pick a picture from your Photos</Text>
@@ -38,7 +38,7 @@ const AttachmentSourceSheet = ({ visible, onCamera, cameraNote = 'Photograph the
           </TouchableOpacity>
 
           <TouchableOpacity style={[s.row, { borderColor: theme.border }]} onPress={onFiles} activeOpacity={0.8} accessibilityLabel="Choose File">
-            <View style={[s.iconWrap, { backgroundColor: '#FEE2E2' }]}><FileText color="#DC2626" size={20} /></View>
+            <View style={[s.iconWrap, { backgroundColor: tintBg('#DC2626', theme, '#FEE2E2') }]}><FileText color={iconOnTint('#DC2626', theme)} size={20} /></View>
             <View style={{ flex: 1 }}>
               <Text style={[s.rowTitle, { color: theme.text }]}>Choose File</Text>
               <Text style={[s.rowNote, { color: theme.textMuted }]}>PDF or JPG from your Files</Text>

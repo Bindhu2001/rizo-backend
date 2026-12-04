@@ -3,6 +3,7 @@ import { View, Modal, TouchableOpacity, ActivityIndicator, StyleSheet } from 're
 import { Power, Fingerprint } from 'lucide-react-native';
 import { Text } from './AppText';
 import { COLORS, moderateScale } from './Theme';
+import { useTheme } from './ThemeContext';
 
 // "Attendance direction is decided by your shift policy" — shown before every punch.
 // Its own memoised component (was inline in the very large HomeScreen): opening it
@@ -10,7 +11,10 @@ import { COLORS, moderateScale } from './Theme';
 // for the whole Home screen to re-render. No fade animation for the same reason.
 // onShow / onConfirmTap are timing hooks for the punch-latency log.
 const ShiftConfirmModal = ({ visible, type, punching, onCancel, onConfirm, onShow }) => {
+  const theme = useTheme();
+  const dark = theme.isDark;
   const isOut = type === 'OUT';
+  // Dark theme: a dark card like the app's other pop-ups (was white); OK keeps its purple / red
   return (
     <Modal
       visible={visible}
@@ -21,20 +25,20 @@ const ShiftConfirmModal = ({ visible, type, punching, onCancel, onConfirm, onSho
       statusBarTranslucent
     >
       <View style={styles.modalOverlay}>
-        <View style={styles.modalCard}>
+        <View style={[styles.modalCard, dark && { backgroundColor: theme.card }]}>
           <View style={[styles.modalPowerCircle, {
-            backgroundColor: isOut ? '#FFF0F0' : '#EEF2FF',
-            borderColor: isOut ? '#FFE4E4' : '#C7D2FE',
+            backgroundColor: dark ? (isOut ? '#EF444426' : '#7C3AED33') : (isOut ? '#FFF0F0' : '#EEF2FF'),
+            borderColor: dark ? (isOut ? '#EF444455' : '#7C3AED66') : (isOut ? '#FFE4E4' : '#C7D2FE'),
           }]}>
             {isOut
-              ? <Power color={COLORS.danger} size={32} />
-              : <Fingerprint color={COLORS.primaryDeep} size={32} />}
+              ? <Power color={dark ? '#F87171' : COLORS.danger} size={32} />
+              : <Fingerprint color={dark ? theme.primaryDeep : COLORS.primaryDeep} size={32} />}
           </View>
-          <Text style={styles.modalTitle}>Attendance</Text>
-          <Text style={styles.modalSub}>Attendance direction is decided by your shift policy</Text>
+          <Text style={[styles.modalTitle, dark && { color: theme.text }]}>Attendance</Text>
+          <Text style={[styles.modalSub, dark && { color: theme.textLight }]}>Attendance direction is decided by your shift policy</Text>
           <View style={styles.modalBtns}>
-            <TouchableOpacity style={styles.cancelBtn} disabled={punching} onPress={onCancel}>
-              <Text style={styles.cancelBtnText}>Cancel</Text>
+            <TouchableOpacity style={[styles.cancelBtn, dark && { borderColor: theme.border }]} disabled={punching} onPress={onCancel}>
+              <Text style={[styles.cancelBtnText, dark && { color: theme.text }]}>Cancel</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.okBtn, { backgroundColor: isOut ? COLORS.danger : COLORS.primaryDeep }, punching && { opacity: 0.6 }]}

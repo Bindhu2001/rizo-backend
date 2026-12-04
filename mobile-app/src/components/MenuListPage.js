@@ -1,17 +1,18 @@
 import React, { useCallback, useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, ScrollView, RefreshControl } from 'react-native';
-import { Text } from './AppText';
+import { Text, iconColor, tintBg } from './AppText';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronRight, Lock } from 'lucide-react-native';
 import { moderateScale, SHADOWS } from './Theme';
 import { useTheme } from './ThemeContext';
 import CustomAlert from './CustomAlert';
-import { loadMenuAccess, useMenuAccess, menuStatus, BLURRED_MESSAGE } from '../services/MenuAccess';
+import { loadMenuAccess, useMenuAccess, menuStatus, opens, BLURRED_MESSAGE, BLURRED_NOTE } from '../services/MenuAccess';
 
-// A Requests / Approvals tab: every menu of the section is listed. One this employee has opens its screen; one
-// they don't have (switched off, not on their company's server, or not in this app version yet) is blurred with
-// a lock, and a tap says why. Items: { key, title, note, route, params, Icon, color, bg }.
+// A Requests / Approvals tab: every menu of the section is listed. One this employee has opens its screen (view
+// only when the plan doesn't give it under plan control View only — the row says so); one they don't have
+// (switched off, not in the company's plan, not on their company's server, or not in this app version yet) is
+// blurred with a lock, and a tap says why. Items: { key, title, note, route, params, Icon, color, bg }.
 
 const MenuListPage = ({ title, subtitle, items, user, navigation }) => {
   const theme = useTheme();
@@ -28,7 +29,7 @@ const MenuListPage = ({ title, subtitle, items, user, navigation }) => {
   };
 
   const open = (item, status) => {
-    if (status === 'on') {
+    if (opens(status)) {
       navigation.navigate(item.route, { user, ...(item.params || {}) });
       return;
     }
@@ -48,7 +49,7 @@ const MenuListPage = ({ title, subtitle, items, user, navigation }) => {
       >
         {items.map((item) => {
           const status = menuStatus(menus, item);
-          const blurred = status !== 'on';
+          const blurred = !opens(status);
           return (
             <TouchableOpacity
               key={item.key}
@@ -56,13 +57,13 @@ const MenuListPage = ({ title, subtitle, items, user, navigation }) => {
               onPress={() => open(item, status)}
               style={[s.card, { backgroundColor: theme.card }, blurred && s.blurred]}
             >
-              <View style={[s.iconBox, { backgroundColor: theme.isDark ? 'rgba(255,255,255,0.06)' : item.bg }]}>
-                <item.Icon color={item.color} size={22} />
+              <View style={[s.iconBox, { backgroundColor: tintBg(item.color, theme, item.bg) }]}>
+                <item.Icon color={iconColor(item.color, theme)} size={22} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[s.title, { color: theme.text }]}>{item.title}</Text>
                 <Text style={[s.note, { color: theme.textLight }]} numberOfLines={2}>
-                  {status === 'soon' ? 'Coming in the next version' : status === 'off' ? 'Not enabled for you' : item.note}
+                  {BLURRED_NOTE[status] || item.note}
                 </Text>
               </View>
               {blurred ? <Lock color={theme.textMuted} size={18} /> : <ChevronRight color={theme.textLight} size={20} />}

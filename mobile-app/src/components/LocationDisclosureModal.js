@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Modal, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
-import { Text } from './AppText';
+import { Text, PURPLE_SOFT_DARK } from './AppText';
 import { MapPin, Shield } from 'lucide-react-native';
 import { useTheme } from './ThemeContext';
 import { COLORS, SHADOWS, moderateScale } from './Theme';
@@ -20,7 +20,7 @@ export default function LocationDisclosureModal({ visible, onAccept }) {
     >
       <View style={[styles.overlay, pop.overlayPad]}>
         <View style={[styles.card, { backgroundColor: theme.card, maxHeight: pop.maxHeight }, SHADOWS.large]}>
-          <View style={[styles.iconWrap, { backgroundColor: '#EEF2FF' }]}>
+          <View style={[styles.iconWrap, { backgroundColor: theme.isDark ? PURPLE_SOFT_DARK : '#EEF2FF' }]}>
             <MapPin color={theme.primaryDeep} size={28} strokeWidth={2} />
           </View>
 
@@ -45,7 +45,7 @@ export default function LocationDisclosureModal({ visible, onAccept }) {
               </Text>
             </View>
 
-            <View style={[styles.notice, { backgroundColor: '#EEF2FF' }]}>
+            <View style={[styles.notice, { backgroundColor: theme.isDark ? PURPLE_SOFT_DARK : '#EEF2FF' }]}>
               <Shield color={theme.primaryDeep} size={14} strokeWidth={2} style={{ marginTop: 2 }} />
               <Text style={[styles.noticeText, { color: theme.primaryDeep }]}>
                 Location is only accessed while the app is open. Data is transmitted securely to your organisation's server and is never sold or shared with third parties.

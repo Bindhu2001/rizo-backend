@@ -3,12 +3,12 @@ import {
   View, StyleSheet, TouchableOpacity,
   ActivityIndicator, Modal, Platform, Animated, RefreshControl
 } from 'react-native';
-import { Text, TextInput } from '../components/AppText';
+import { Text, TextInput, tintBg, tintBorder, iconOnTint } from '../components/AppText';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import CustomAlert from '../components/CustomAlert';
 import LocationDisclosureModal from '../components/LocationDisclosureModal';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, ChevronRight, MapPin, CheckCircle, Plus, CalendarDays, History, RefreshCw } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, MapPin, CheckCircle, Plus, CalendarDays, History, RefreshCw, User, Phone, Target } from 'lucide-react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import axios from 'axios';
 import { API_ENDPOINTS } from '../constants/Config';
@@ -25,6 +25,9 @@ import { recordAudit } from '../services/AuditTrail';
 import { verifyDeviceClock } from '../services/TimeCheck';
 import { getRecentFix, rememberFix } from '../services/PunchPrefetch';
 import * as Network from 'expo-network';
+import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
+import { useWorkPeriod, dateLimits } from '../services/WorkPeriod';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const fmtTime = (iso) => {
@@ -247,8 +250,8 @@ const TimelineStep = ({ time, date, location, label, labelColor, labelBg, done, 
             </Text>
           )
           : <Text style={[tl.timePlaceholder, { color: theme.textMuted }]}>--:--:--</Text>}
-        <View style={[tl.badge, { backgroundColor: labelBg }]}>
-          <Text style={[tl.badgeText, { color: labelColor }]}>{label}</Text>
+        <View style={[tl.badge, { backgroundColor: tintBg(labelColor, theme, labelBg) }]}>
+          <Text onTint style={[tl.badgeText, { color: labelColor }]}>{label}</Text>
         </View>
       </View>
       <View style={tl.locRow}>
@@ -285,17 +288,51 @@ const tl = StyleSheet.create({
 // Whether the visit has reached the server: "Pending sync" until then, "Synced" after
 const isVisitPending = (v) => String(v?.sync_status || '').toUpperCase() === 'PENDING';
 
-const SyncChip = ({ pending }) => (
-  <View style={[sc.chip, pending ? sc.chipPending : sc.chipSynced]} accessibilityLabel={pending ? 'Pending sync' : 'Synced'}>
-    {pending ? <RefreshCw color="#C2410C" size={11} strokeWidth={3} /> : <CheckCircle color="#15803D" size={11} strokeWidth={3} />}
-    <Text style={[sc.text, { color: pending ? '#C2410C' : '#15803D' }]}>{pending ? 'Pending sync' : 'Synced'}</Text>
+const SyncChip = ({ pending }) => {
+  const theme = useTheme();
+  const c = pending ? '#C2410C' : '#15803D';
+  return (
+  <View style={[sc.chip, pending ? sc.chipPending : sc.chipSynced, theme.isDark && { backgroundColor: tintBg(c, theme), borderColor: tintBorder(c, theme) }]} accessibilityLabel={pending ? 'Pending sync' : 'Synced'}>
+    {pending ? <RefreshCw color={iconOnTint(c, theme)} size={11} strokeWidth={3} /> : <CheckCircle color={iconOnTint(c, theme)} size={11} strokeWidth={3} />}
+    <Text onTint style={[sc.text, { color: pending ? '#C2410C' : '#15803D' }]}>{pending ? 'Pending sync' : 'Synced'}</Text>
   </View>
-);
+  );
+};
 const sc = StyleSheet.create({
   chip: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: moderateScale(8), paddingVertical: 3, borderRadius: moderateScale(10), borderWidth: 1 },
   chipPending: { backgroundColor: '#FFF7ED', borderColor: '#FED7AA' },
   chipSynced: { backgroundColor: '#ECFDF5', borderColor: '#BBF7D0' },
   text: { fontSize: moderateScale(10), fontWeight: '800', marginLeft: 4 },
+});
+
+// Contact person, contact number and purpose, each on its own line with an icon — a line only when it was entered.
+// Nothing entered (empty, null, false, or "null" / "undefined" as text) = no line, never the word itself.
+// The server sends 0 for a visit saved without a number: that is no number, not "0".
+const cleanText = (v) => { const s = v == null || v === false ? '' : String(v).trim(); return /^(null|undefined)$/i.test(s) ? '' : s; };
+const cleanNumber = (n) => { const s = cleanText(n); return /^0*$/.test(s) ? '' : s; };
+const VisitDetails = ({ visit, style }) => {
+  const theme = useTheme();
+  const rows = [
+    [User, cleanText(visit.contact_person), 'Contact person'],
+    [Phone, cleanNumber(visit.contact_number), 'Contact number'],
+    [Target, cleanText(visit.purpose), 'Purpose'],
+  ].filter(([, value]) => !!value);
+  if (!rows.length) return null;
+  return (
+    <View style={[vd.wrap, style]}>
+      {rows.map(([Icon, value, label]) => (
+        <View key={label} style={vd.row} accessibilityLabel={`${label}: ${value}`}>
+          <Icon color={theme.textMuted} size={14} />
+          <Text style={[vd.text, { color: theme.textLight }]} numberOfLines={label === 'Purpose' ? 3 : 1}>{value}</Text>
+        </View>
+      ))}
+    </View>
+  );
+};
+const vd = StyleSheet.create({
+  wrap: { marginTop: moderateScale(6) },
+  row: { flexDirection: 'row', alignItems: 'flex-start', marginTop: moderateScale(4) },
+  text: { flex: 1, fontSize: moderateScale(12.5), lineHeight: 18, marginLeft: moderateScale(8), marginTop: -1 },
 });
 
 const VisitCard = ({ visit, onStepIn, onStepOut, processing, readOnly = false }) => {
@@ -344,15 +381,16 @@ const VisitCard = ({ visit, onStepIn, onStepOut, processing, readOnly = false })
       <View style={[cs.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
         <View style={cs.cardHeader}>
           <Text style={[cs.clientName, { color: theme.text, flex: 1, marginRight: moderateScale(8) }]} numberOfLines={2}>{visit.client_name}</Text>
-          <View style={cs.liveBadge}>
+          <View style={[cs.liveBadge, theme.isDark && { backgroundColor: tintBg('#EF4444', theme), borderColor: tintBorder('#EF4444', theme) }]}>
             <Animated.View style={[cs.liveDot, { transform: [{ scale: pulse }] }]} />
-            <Text style={cs.liveText}>LIVE</Text>
+            <Text onTint style={cs.liveText}>LIVE</Text>
           </View>
         </View>
         <View style={cs.liveTimeRow}>
           <Text style={[cs.liveTimeText, { color: theme.textLight, marginBottom: 0 }]}>{fmtTime(visit.start_time)} {fmtDate(visit.start_time)}</Text>
           {!readOnly && <SyncChip pending={isVisitPending(visit)} />}
         </View>
+        <VisitDetails visit={visit} style={{ marginBottom: moderateScale(8) }} />
         <Text style={[cs.liveLocText, { color: theme.textLight }]}>Location: {withTag(resolvedLocation, visit.start_offline)}</Text>
 
         <TouchableOpacity
@@ -376,8 +414,6 @@ const VisitCard = ({ visit, onStepIn, onStepOut, processing, readOnly = false })
   const hasStepOut = !!visit.end_time;
 
   const location = resolvedLocation || '';
-  const contactNo = visit.contact_number || '';
-  const contactPerson = visit.contact_person || visit.client_name;
   const dateStr = visit.created_at ? fmtDate(visit.created_at) : '';
 
   return (
@@ -388,7 +424,7 @@ const VisitCard = ({ visit, onStepIn, onStepOut, processing, readOnly = false })
           {!readOnly && <SyncChip pending={isVisitPending(visit)} />}
         </View>
         <Text style={[cs.date, { color: theme.textMuted }]}>{dateStr}</Text>
-        <Text style={[cs.contactText, { color: theme.textMuted }]}>{contactPerson}: {contactNo}</Text>
+        <VisitDetails visit={visit} />
       </View>
 
       <View style={cs.timeline}>
@@ -670,7 +706,7 @@ const StartVisitScreen = ({ visible, onClose, onSave, processing }) => {
               <FloatInput label="Contact Person *" value={contactPerson} onChangeText={setContactPerson} maxLength={30} />
               <FloatInput label="Contact Number" value={contactNo} onChangeText={setContactNo} keyboardType="phone-pad" maxLength={30} />
               <FloatInput label="Purpose" value={purpose} onChangeText={setPurpose} multiline maxLength={100} />
-            </View>
+</View>
           </ScrollView>
 
           <View style={[sv.footer, { backgroundColor: theme.bg, paddingBottom: footerPad }]}>
@@ -807,13 +843,16 @@ const fmtMonthKey = (key) => {
   return `${MONTHS[m - 1]} ${y}`;
 };
 
-const MonthPickerModal = ({ visible, value, onSelect, onClose }) => {
+// minKey / maxKey ('YYYY-MM'): the joining month and the last month (this month, or the last working month)
+const MonthPickerModal = ({ visible, value, onSelect, onClose, minKey, maxKey }) => {
   const theme = useTheme();
   const [year, setYear] = useState(Number(value.slice(0, 4)));
   useEffect(() => { if (visible) setYear(Number(value.slice(0, 4))); }, [visible, value]);
   if (!visible) return null;
 
-  const [maxY, maxM] = currentMonthKey().split('-').map(Number);
+  const lastKey = maxKey || currentMonthKey();
+  const [maxY, maxM] = lastKey.split('-').map(Number);
+  const minY = minKey ? Number(minKey.slice(0, 4)) : null;
   const accent = theme.isDark ? '#C4B5FD' : '#62338B';
 
   return (
@@ -822,7 +861,7 @@ const MonthPickerModal = ({ visible, value, onSelect, onClose }) => {
         {/* Claims taps so only the dimmed area outside the box closes it */}
         <View style={[mp.box, { backgroundColor: theme.card }]} onStartShouldSetResponder={() => true}>
           <View style={mp.yearRow}>
-            <TouchableOpacity onPress={() => setYear(year - 1)} style={s.dateArrow}>
+            <TouchableOpacity onPress={() => setYear(year - 1)} style={[s.dateArrow, minY != null && year <= minY && { opacity: 0.25 }]} disabled={minY != null && year <= minY}>
               <ChevronLeft color={theme.textMuted} size={20} />
             </TouchableOpacity>
             <Text style={[mp.yearText, { color: theme.text }]}>{year}</Text>
@@ -833,7 +872,8 @@ const MonthPickerModal = ({ visible, value, onSelect, onClose }) => {
           <View style={mp.grid}>
             {MONTHS.map((name, i) => {
               const key = `${year}-${String(i + 1).padStart(2, '0')}`;
-              const future = year > maxY || (year === maxY && i + 1 > maxM);
+              // after the last month, or before the joining month: can't be picked
+              const future = year > maxY || (year === maxY && i + 1 > maxM) || (!!minKey && key < minKey);
               const selected = key === value;
               return (
                 <TouchableOpacity
@@ -872,6 +912,8 @@ const VisitHistoryScreen = ({ visible, user, onClose }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [month, setMonth] = useState(currentMonthKey());
+  // Months between the joining month and the last working month (services/WorkPeriod.js)
+  const historyLimits = dateLimits(useWorkPeriod(user));
   const [allVisits, setAllVisits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -995,6 +1037,8 @@ const VisitHistoryScreen = ({ visible, user, onClose }) => {
         <MonthPickerModal
           visible={showPicker}
           value={month}
+          minKey={historyLimits.minDate ? historyLimits.minDate.slice(0, 7) : undefined}
+          maxKey={historyLimits.maxDate && historyLimits.maxDate.slice(0, 7) < currentMonthKey() ? historyLimits.maxDate.slice(0, 7) : undefined}
           onSelect={(key) => { setMonth(key); setShowPicker(false); }}
           onClose={() => setShowPicker(false)}
         />
@@ -1038,6 +1082,17 @@ const VisitsScreen = ({ navigation, route }) => {
   const fetchSeq = useRef(0); // number of the newest fetchVisits call
 
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
+  // Customer Visit Report not in the company's plan under plan control View only: visits are shown, none started
+  const viewOnly = usePlanViewOnly(user?.user_id, 'customer-visits');
+  // Visit days stay between the joining date and today / the last working date (services/WorkPeriod.js)
+  const limits = dateLimits(useWorkPeriod(user));
+  const minDay = limits.minDate || null;
+  const maxDay = limits.maxDate && limits.maxDate < todayStr() ? limits.maxDate : todayStr();
+  const blockViewOnly = () => {
+    if (!viewOnly) return false;
+    showAlert('info', VIEW_ONLY_MESSAGE.title, VIEW_ONLY_MESSAGE.message);
+    return true;
+  };
 
   useEffect(() => {
     if (!user || !user.user_id) {
@@ -1172,10 +1227,10 @@ const VisitsScreen = ({ navigation, route }) => {
   const changeDate = (delta) => {
     const d = new Date(selectedDate + 'T00:00:00');
     d.setDate(d.getDate() + delta);
-    const today = new Date(); today.setHours(0,0,0,0);
-    if (d > today) return;
     const pad = n => String(n).padStart(2, '0');
-    setSelectedDate(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`);
+    const next = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+    if (next > maxDay || (minDay && next < minDay)) return; // not after today / the last working date, not before joining
+    setSelectedDate(next);
   };
 
   const handleSaveNewVisit = async (details) => {
@@ -1219,6 +1274,7 @@ const VisitsScreen = ({ navigation, route }) => {
   };
 
   const onStepInClick = (v) => {
+    if (blockViewOnly()) return;
     setPendingVisit(v);
     setShowStepInModal(true);
   };
@@ -1256,6 +1312,7 @@ const VisitsScreen = ({ navigation, route }) => {
   };
 
   const onStepOutClick = (v) => {
+    if (blockViewOnly()) return;
     setPendingVisit(v);
     setConfirmVisible(true);
   };
@@ -1305,10 +1362,11 @@ const VisitsScreen = ({ navigation, route }) => {
           <History color={theme.text} size={22} />
         </TouchableOpacity>
       </View>
+      <ViewOnlyBar visible={viewOnly} />
 
       {/* Date selector row */}
       <View style={[s.dateRow, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
-        <TouchableOpacity onPress={() => changeDate(-1)} style={s.dateArrow}>
+        <TouchableOpacity onPress={() => changeDate(-1)} style={[s.dateArrow, !!minDay && selectedDate <= minDay && { opacity: 0.25 }]} disabled={!!minDay && selectedDate <= minDay}>
           <ChevronLeft color={theme.textMuted} size={20} />
         </TouchableOpacity>
         <TouchableOpacity onPress={() => setShowDatePicker(true)} style={[s.dateChip, { backgroundColor: theme.isDark ? '#2D1B69' : '#F3E8FF' }]}>
@@ -1319,8 +1377,8 @@ const VisitsScreen = ({ navigation, route }) => {
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => changeDate(1)}
-          style={[s.dateArrow, selectedDate === todayStr() && { opacity: 0.25 }]}
-          disabled={selectedDate === todayStr()}
+          style={[s.dateArrow, selectedDate >= maxDay && { opacity: 0.25 }]}
+          disabled={selectedDate >= maxDay}
         >
           <ChevronRight color={theme.textMuted} size={20} />
         </TouchableOpacity>
@@ -1356,6 +1414,7 @@ const VisitsScreen = ({ navigation, route }) => {
             style={s.fab}
             activeOpacity={0.8}
             onPress={() => {
+              if (blockViewOnly()) return;
               const hasActive = visits.some(v => v.status === 'REACHED' || v.status === 'step_in');
               if (hasActive) {
                 showAlert('warning', 'Visit In Progress', 'Please complete the current visit before starting a new one.');
@@ -1382,7 +1441,8 @@ const VisitsScreen = ({ navigation, route }) => {
                   display="spinner"
                   themeVariant={theme.isDark ? 'dark' : 'light'}
                   textColor={theme.text}
-                  maximumDate={new Date()}
+                  maximumDate={new Date(maxDay + 'T00:00:00')}
+                  minimumDate={minDay ? new Date(minDay + 'T00:00:00') : undefined}
                   onChange={(event, date) => {
                     if (date) {
                       const pad = n => String(n).padStart(2, '0');
@@ -1402,7 +1462,8 @@ const VisitsScreen = ({ navigation, route }) => {
             value={new Date(selectedDate + 'T00:00:00')}
             mode="date"
             display="default"
-            maximumDate={new Date()}
+            maximumDate={new Date(maxDay + 'T00:00:00')}
+            minimumDate={minDay ? new Date(minDay + 'T00:00:00') : undefined}
             onChange={(event, date) => {
               setShowDatePicker(false);
               if (date) {

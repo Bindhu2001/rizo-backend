@@ -1,9 +1,9 @@
-﻿import React, { useState, useEffect, useCallback } from 'react';
+﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, StyleSheet, TouchableOpacity, ScrollView,
   ActivityIndicator, Dimensions, FlatList, StatusBar, Modal, Pressable, Image, RefreshControl
 } from 'react-native';
-import { Text } from '../components/AppText';
+import { Text, iconColor, badgeBg, tintBg, darkOnLight } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
@@ -15,6 +15,7 @@ import { useTheme } from '../components/ThemeContext';
 import axios from 'axios';
 import { useFocusEffect } from '@react-navigation/native';
 import { initDB } from '../services/LocalDB';
+import { useWorkPeriod, calendarPeriod, monthOptions, currentPeriodMonth, outsidePeriod } from '../services/WorkPeriod';
 import { API_ENDPOINTS } from '../constants/Config';
 import { format } from 'date-fns';
 
@@ -35,6 +36,10 @@ const AttendanceScreen = ({ navigation, route }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const user = route?.params?.user;
+  // The employee's months (attendance cycle, joining date to last working date) and the days outside them (NA)
+  // — services/WorkPeriod.js
+  const period = useWorkPeriod(user);
+  const months = period || calendarPeriod(user?.user_id, user?.joining_date);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -49,6 +54,14 @@ const AttendanceScreen = ({ navigation, route }) => {
 
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
 
+  // Opens on the current cycle month once the period is known; a month no longer in the list moves to the newest
+  const periodSeen = useRef(false);
+  useEffect(() => {
+    if (!period?.months?.length) return;
+    if (!periodSeen.current) { periodSeen.current = true; setCurrentMonthStr(currentPeriodMonth(period)); return; }
+    if (!period.months.some((m) => m.month === currentMonthStr)) setCurrentMonthStr(currentPeriodMonth(period));
+  }, [period]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!user) {
       navigation.reset({ index: 0, routes: [{ name: 'Splash' }] });
@@ -57,18 +70,8 @@ const AttendanceScreen = ({ navigation, route }) => {
 
   if (!user) return null;
 
-  // Generate last 12 months for picker
-  const pastMonths = [];
-  const currentDate = new Date();
-  for (let i = 0; i < 12; i++) {
-    const d = new Date(currentDate.getFullYear(), currentDate.getMonth() - i, 1);
-    const yr = d.getFullYear();
-    const mo = String(d.getMonth() + 1).padStart(2, '0');
-    pastMonths.push({
-      label: d.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
-      value: `${yr}-${mo}`
-    });
-  }
+  // The month picker: only the employee's months (joining to last working date), attendance-cycle based
+  const pastMonths = monthOptions(months);
 
   const fetchData = async (month) => {
     setLoading(true);
@@ -142,15 +145,23 @@ const AttendanceScreen = ({ navigation, route }) => {
     const dateNum = d.getDate().toString().padStart(2, '0');
     const monthDay = d.toLocaleDateString('en-US', { month: 'short', weekday: 'short' }).toUpperCase();
 
-    // Status Badge Logic - Prioritize API status
-    const rawStatus = item.status || (item.punch_in_time && item.punch_out_time ? 'P/P' : 'A/A');
+    // Status Badge Logic - Prioritize API status; a day before the employee joined is NA whatever the server says
+    const preJoin = outsidePeriod(item.date, months); // before joining / after the last working date
+    const rawStatus = preJoin ? 'NA' : (item.status || (item.punch_in_time && item.punch_out_time ? 'P/P' : 'A/A'));
     const statusLabel = rawStatus.toUpperCase();
     
-    const isPresent = statusLabel === 'P/P' || statusLabel === 'P' || statusLabel === 'PRESENT' || statusLabel === 'WFH';
-    const isWeekOff = statusLabel === 'WO' || statusLabel === 'OFF' || statusLabel === 'W/O';
-    const isHoliday = statusLabel === 'HO' || statusLabel === 'H' || statusLabel === 'HOLIDAY';
-    const isAbsent = statusLabel === 'A/A' || statusLabel === 'A' || statusLabel === 'ABSENT' || statusLabel.includes('LOP');
-    // Anything else is a leave day: the leave's short code (CL, SL, ...)
+    // A half day is "first/second" (SL/P, P/SL, SL/A, A/CL, P/A, P/WO): coloured by its halves — any leave half =
+    // leave, else any present half = present, else absent, else week off / holiday
+    const halves = statusLabel === 'W/O' ? [statusLabel] : statusLabel.split('/').map((h) => h.trim()).filter(Boolean);
+    const NOT_LEAVE = ['P', 'PRESENT', 'WFH', 'WFO', 'A', 'ABSENT', 'LOP', 'NA', 'WO', 'OFF', 'W/O', 'HO', 'H', 'HOLIDAY'];
+    const hasLeaveHalf = halves.some((h) => !NOT_LEAVE.includes(h));
+    const hasPresentHalf = halves.some((h) => ['P', 'PRESENT', 'WFH', 'WFO'].includes(h));
+    const hasAbsentHalf = halves.some((h) => ['A', 'ABSENT', 'LOP'].includes(h) || h.includes('LOP'));
+    const isPresent = !hasLeaveHalf && hasPresentHalf;
+    const isAbsent = !hasLeaveHalf && !hasPresentHalf && hasAbsentHalf;
+    const isWeekOff = !hasLeaveHalf && !hasPresentHalf && !hasAbsentHalf && halves.some((h) => ['WO', 'OFF', 'W/O'].includes(h));
+    const isHoliday = !hasLeaveHalf && !hasPresentHalf && !hasAbsentHalf && !isWeekOff && halves.some((h) => ['HO', 'H', 'HOLIDAY'].includes(h));
+    // Anything else is a leave day: the leave's short code (CL, SL, ...), whole or half
     const isLeave = !isPresent && !isWeekOff && !isHoliday && !isAbsent;
 
     let statusColor = '#8E44AD'; // Leave Purple
@@ -169,11 +180,16 @@ const AttendanceScreen = ({ navigation, route }) => {
       statusColor = '#E91E63'; // Absent Red
       statusBg = '#FCE4EC';
     }
+    if (preJoin) {
+      statusColor = '#9CA3AF'; // NA grey, like a week off
+      statusBg = '#F3F4F6';
+    }
 
     const punchIn = formatPunchTime(item.punch_in_time);
     const punchOut = formatPunchTime(item.punch_out_time);
     // A week off / holiday / leave day without punches shows that instead of empty IN / OUT times
-    const dayOffLabel = !item.punch_in_time && !item.punch_out_time
+    // (a day before joining: only the NA badge, no label)
+    const dayOffLabel = !preJoin && !item.punch_in_time && !item.punch_out_time
       && (isWeekOff ? 'Week Off' : isHoliday ? 'Holiday' : isLeave ? 'Leave' : null);
 
     const isExpanded = expandedDate === item.date;
@@ -202,7 +218,7 @@ const AttendanceScreen = ({ navigation, route }) => {
 
           <View style={s.infoCol}>
             {dayOffLabel ? (
-              <Text style={[s.timeValue, { color: statusColor }]} numberOfLines={1}>{dayOffLabel}</Text>
+              <Text style={[s.timeValue, { color: theme.isDark ? statusColor : darkOnLight(statusColor) }]} numberOfLines={1}>{dayOffLabel}</Text>
             ) : (
               <>
                 <View style={s.punchItem}>
@@ -218,8 +234,8 @@ const AttendanceScreen = ({ navigation, route }) => {
           </View>
 
           <View style={s.statusGroup}>
-            <View style={[s.badge, { backgroundColor: statusBg }]}>
-              <Text style={[s.badgeText, { color: statusColor }]} numberOfLines={1}>{statusLabel}</Text>
+            <View style={[s.badge, { backgroundColor: badgeBg(statusColor, statusBg, theme) }]}>
+              <Text onPurple style={[s.badgeText, { color: statusColor }]} numberOfLines={1}>{statusLabel}</Text>
             </View>
             {item.leave_status === 'Applied' && (
               <Text style={[s.durationText, { color: '#D97706' }]} numberOfLines={1}>Pending</Text>
@@ -239,7 +255,7 @@ const AttendanceScreen = ({ navigation, route }) => {
           <View style={[s.detailSection, { backgroundColor: theme.cardSoft, borderColor: theme.border }]}>
             <Text style={[s.detailTitle, { color: theme.text }]}>Detailed Punch History</Text>
             {fetchingDevicePunches && !hasDevicePunches ? (
-              <ActivityIndicator size="small" color={COLORS.primaryDeep} style={{ marginVertical: 10 }} />
+              <ActivityIndicator size="small" color={iconColor(COLORS.primaryDeep, theme)} style={{ marginVertical: 10 }} />
             ) : (
               <>
                 {hasDevicePunches ? (
@@ -247,8 +263,9 @@ const AttendanceScreen = ({ navigation, route }) => {
                     <View key={idx} style={[s.punchDetailRow, { backgroundColor: theme.card, borderColor: theme.border }]}>
                       <View style={[s.punchTimeBox, { borderRightColor: theme.divider }]}>
                         <Text style={[s.punchTimeVal, { color: theme.text }]}>{formatPunchTime(p.LOGDATE)}</Text>
-                        <View style={[s.pBadge, { backgroundColor: p.C1?.toUpperCase() === 'IN' ? '#E8F5E9' : '#FCE4EC' }]}>
-                          <Text style={[s.pBadgeText, { color: p.C1?.toUpperCase() === 'IN' ? '#1B5E20' : '#C2185B' }]}>{p.C1?.toUpperCase()}</Text>
+                        {/* dark theme: the brighter green / pink of the day badges (P/P, A/A) — the deep ones were dull on dark */}
+                        <View style={[s.pBadge, { backgroundColor: p.C1?.toUpperCase() === 'IN' ? tintBg('#2ECC71', theme, '#E8F5E9') : tintBg('#E91E63', theme, '#FCE4EC') }]}>
+                          <Text style={[s.pBadgeText, { color: p.C1?.toUpperCase() === 'IN' ? (theme.isDark ? '#2ECC71' : '#1B5E20') : (theme.isDark ? '#F06292' : '#C2185B') }]}>{p.C1?.toUpperCase()}</Text>
                         </View>
                       </View>
 
@@ -299,7 +316,7 @@ const AttendanceScreen = ({ navigation, route }) => {
       <View style={[s.listContainer, { backgroundColor: theme.bg }]}>
         {loading ? (
           <View style={s.center}>
-            <ActivityIndicator size="large" color={COLORS.primaryDeep} />
+            <ActivityIndicator size="large" color={iconColor(COLORS.primaryDeep, theme)} />
           </View>
         ) : (
           <FlatList

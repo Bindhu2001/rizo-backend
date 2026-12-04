@@ -1,9 +1,9 @@
 ﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, StyleSheet, TouchableOpacity,
-  ActivityIndicator, Modal, Platform, Pressable, RefreshControl, BackHandler, Linking
+  ActivityIndicator, Modal, Platform, Pressable, RefreshControl, BackHandler
 } from 'react-native';
-import { Text, TextInput } from '../components/AppText';
+import { Text, TextInput, iconColor, tintBg } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -14,6 +14,8 @@ import axios from 'axios';
 import { useFocusEffect } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
 import AttachmentSourceSheet from '../components/AttachmentSourceSheet';
+import FileThumbnail from '../components/FileThumbnail';
+import { useAttachmentOpener } from '../components/ImagePreview';
 import { pickPhotoAttachment, takePhotoAttachment, MAX_ATTACHMENT_BYTES } from '../services/AttachmentPicker';
 import { canReadBills, planBillFill, readBillFile, billReadError, BILL_LABELS } from '../services/BillReader';
 import { useRizoNew } from '../services/CompanyFeatures';
@@ -22,8 +24,12 @@ import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the focused field above the keyboard
 import KeyboardDoneBar, { doneBarId, useKeyboardVisible, useFooterPadding } from '../components/KeyboardDoneBar';
 import { useTheme } from '../components/ThemeContext';
-import { API_ENDPOINTS, IMAGE_ROOT } from '../constants/Config';
+import { API_ENDPOINTS, IMAGE_ROOT, REVAMP_ORIGIN } from '../constants/Config';
+import { ExpenseAttachmentApi, isWebsiteUpload, attachmentCacheName } from '../services/RevampApi';
 import NotificationManager from '../services/NotificationManager';
+import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
+import { useWorkPeriod, dateLimits } from '../services/WorkPeriod';
 
 // Uploaded expense/leave attachments are stored under a company-code folder
 // derived the same way the backend does: the alphabetic prefix of the login
@@ -63,31 +69,11 @@ const h = StyleSheet.create({
 });
 
 // ─── File Thumbnail ───────────────────────────────────────────────────────────
-const FileThumbnail = ({ file, onRemove }) => {
-  const theme = useTheme();
-  const isPDF = file.mimeType === 'application/pdf' || file.name?.endsWith('.pdf');
-  return (
-    <View style={ft.wrap}>
-      <View style={[ft.thumb, { backgroundColor: theme.cardSoft, borderColor: theme.border }, isPDF && { backgroundColor: '#FEE2E2' }]}>
-        {isPDF ? <FileText color="#DC2626" size={22} /> : <Text style={ft.ext}>{file.name?.split('.').pop()?.toUpperCase() || 'IMG'}</Text>}
-        <TouchableOpacity style={ft.remove} onPress={onRemove}>
-          <X color="#FFF" size={10} />
-        </TouchableOpacity>
-      </View>
-      <Text style={[ft.name, { color: theme.textLight }]} numberOfLines={1}>{file.name}</Text>
-    </View>
-  );
-};
-const ft = StyleSheet.create({
-  wrap: { width: moderateScale(72), marginRight: moderateScale(10), alignItems: 'center', overflow: 'visible', paddingTop: moderateScale(10) },
-  thumb: { width: moderateScale(64), height: moderateScale(64), borderRadius: moderateScale(10), backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: '#E5E7EB', overflow: 'visible' },
-  ext: { fontSize: moderateScale(11), fontWeight: '900', color: '#1D4ED8' },
-  name: { fontSize: moderateScale(9), color: '#6B7280', marginTop: 4, textAlign: 'center', maxWidth: 70 },
-  remove: { position: 'absolute', top: -8, right: -8, width: moderateScale(22), height: moderateScale(22), borderRadius: moderateScale(11), backgroundColor: '#EF4444', justifyContent: 'center', alignItems: 'center' },
-});
+// The attached-file thumbnail (photo preview, tap for full size): components/FileThumbnail.js
 
 // ─── Calendar Modal ──────────────────────────────────────────────────────────
-const CalendarModal = ({ visible, selectedDate, onClose, onConfirm, minDate }) => {
+// minDate / maxDate: the employee's joining and last working dates (services/WorkPeriod.js dateLimits)
+const CalendarModal = ({ visible, selectedDate, onClose, onConfirm, minDate, maxDate }) => {
   const theme = useTheme();
   const [currentMonth, setCurrentMonth] = useState(selectedDate ? new Date(selectedDate) : new Date());
 
@@ -104,9 +90,11 @@ const CalendarModal = ({ visible, selectedDate, onClose, onConfirm, minDate }) =
   const minYM = minDate ? minDate.slice(0, 7) : null;
   const curYM = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}`;
   const atMinMonth = !!minYM && curYM <= minYM;
+  const maxYM = maxDate ? maxDate.slice(0, 7) : null;
+  const atMaxMonth = !!maxYM && curYM >= maxYM;
 
   const prevMonth = () => { if (!atMinMonth) setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1)); };
-  const nextMonth = () => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1));
+  const nextMonth = () => { if (!atMaxMonth) setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1)); };
 
   const handleSelect = (d) => {
     const yyyy = currentMonth.getFullYear();
@@ -124,7 +112,7 @@ const CalendarModal = ({ visible, selectedDate, onClose, onConfirm, minDate }) =
           <View style={cal.header}>
             <TouchableOpacity onPress={prevMonth} style={[cal.arrowBtn, atMinMonth && { opacity: 0.25 }]} disabled={atMinMonth}><ChevronLeft color={theme.text} size={24} /></TouchableOpacity>
             <Text style={[cal.headerTitle, { color: theme.text }]}>{monthNames[currentMonth.getMonth()]} {currentMonth.getFullYear()}</Text>
-            <TouchableOpacity onPress={nextMonth} style={cal.arrowBtn}><ChevronRight color={theme.text} size={24} /></TouchableOpacity>
+            <TouchableOpacity onPress={nextMonth} style={[cal.arrowBtn, atMaxMonth && { opacity: 0.25 }]} disabled={atMaxMonth}><ChevronRight color={theme.text} size={24} /></TouchableOpacity>
           </View>
           <View style={[cal.daysHeader, { borderBottomColor: theme.divider }]}>
             {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(x => <Text key={x} style={[cal.dhText, { color: theme.textLight }]}>{x}</Text>)}
@@ -138,7 +126,7 @@ const CalendarModal = ({ visible, selectedDate, onClose, onConfirm, minDate }) =
               const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
               const isToday = !!d && !isSelected && dateStr === today;
               const todayColor = theme.isDark ? '#A78BFA' : COLORS.primaryDeep;
-              const isDisabled = !d || (minDate && dateStr < minDate);
+              const isDisabled = !d || (minDate && dateStr < minDate) || (maxDate && dateStr > maxDate);
               return (
                 <TouchableOpacity key={i} style={cal.cell} onPress={() => !isDisabled && handleSelect(d)} disabled={isDisabled}>
                   <View style={[cal.dayCircle, isSelected && cal.dayCircleSelected, isToday && { borderColor: todayColor }]}>
@@ -249,6 +237,15 @@ const ExpenseScreen = ({ navigation, route }) => {
   const [alertCfg, setAlertCfg] = useState(null);
 
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
+  // Expenses not in the company's plan under plan control View only: the claims list only (components/PlanViewOnly.js)
+  const viewOnly = usePlanViewOnly(user?.user_id, 'requests.expenses');
+  // The expense date stays between the joining and last working dates (services/WorkPeriod.js)
+  const limits = dateLimits(useWorkPeriod(user));
+  const blockViewOnly = () => {
+    if (!viewOnly) return false;
+    showAlert('info', VIEW_ONLY_MESSAGE.title, VIEW_ONLY_MESSAGE.message);
+    return true;
+  };
   const [showTypePicker, setShowTypePicker] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showAuthPicker, setShowAuthPicker] = useState(false);
@@ -259,6 +256,8 @@ const ExpenseScreen = ({ navigation, route }) => {
   const [authPersons, setAuthPersons] = useState([]);
   const [appPersons, setAppPersons] = useState([]);
   const [detailModal, setDetailModal] = useState(null);
+  // The claim's attachment: a photo opens in the app, a PDF outside it (components/ImagePreview.js)
+  const { open: openAttachment, viewer: attachmentViewer, busy: attachmentBusy } = useAttachmentOpener(() => showAlert('error', 'Error', 'Could not open attachment.'));
   const [removingExpenseId, setRemovingExpenseId] = useState(null);
 
   useEffect(() => {
@@ -455,6 +454,7 @@ const ExpenseScreen = ({ navigation, route }) => {
   };
 
   const handleRemoveExpense = (expense) => {
+    if (blockViewOnly()) return;
     const expenseId = expense.emp_expenses_pkey;
     showAlert('warning', 'Remove Expense', 'Are you sure you want to remove this expense?', [
       { text: 'No', style: 'cancel' },
@@ -481,6 +481,7 @@ const ExpenseScreen = ({ navigation, route }) => {
   };
 
   const submitExpense = async () => {
+    if (blockViewOnly()) return;
     if (!expenseType) { showAlert('warning', 'Missing Type', 'Please select Expense Type'); return; }
     const amtNum = parseFloat(amount);
     if (!amount.trim() || isNaN(amtNum) || amtNum <= 0) { showAlert('warning', 'Invalid Amount', 'Amount must be greater than 0'); return; }
@@ -545,8 +546,8 @@ const ExpenseScreen = ({ navigation, route }) => {
     const sc = statusColor(resolvedStatus(item));
     return (
       <TouchableOpacity onPress={() => setDetailModal(item)} activeOpacity={0.8} style={[c.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
-        <View style={[c.sideBar, { backgroundColor: sc.side }]}>
-          <Text style={[c.sideText, { color: sc.text }]}>{(resolvedStatus(item) || 'Applied').toUpperCase()}</Text>
+        <View style={[c.sideBar, { backgroundColor: tintBg(sc.text, theme, sc.side) }]}>
+          <Text onTint style={[c.sideText, { color: sc.text }]}>{(resolvedStatus(item) || 'Applied').toUpperCase()}</Text>
         </View>
         <View style={c.body}>
           <View style={c.row}>
@@ -556,7 +557,7 @@ const ExpenseScreen = ({ navigation, route }) => {
               <Text style={[c.remarks, { color: theme.textMuted }]} numberOfLines={1}>Remarks : {item.remarks || 'None'}</Text>
             </View>
             <View style={{ alignItems: 'flex-end', justifyContent: 'center' }}>
-              <Text style={c.amount}>₹{(!isNaN(parseFloat(item.expenses_amount)) ? parseFloat(item.expenses_amount) : 0).toFixed(2)}</Text>
+              <Text style={[c.amount, theme.isDark && { color: theme.info }]}>₹{(!isNaN(parseFloat(item.expenses_amount)) ? parseFloat(item.expenses_amount) : 0).toFixed(2)}</Text>
             </View>
           </View>
         </View>
@@ -569,8 +570,9 @@ const ExpenseScreen = ({ navigation, route }) => {
       {view === 'LIST' && (
         <View style={{ flex: 1 }}>
           <Header title="Expenses" onBack={() => navigation.goBack()} theme={theme} />
+          <ViewOnlyBar visible={viewOnly} />
           {loading ? (
-            <ActivityIndicator size="large" color={COLORS.primaryDeep} style={{ marginTop: 60 }} />
+            <ActivityIndicator size="large" color={iconColor(COLORS.primaryDeep, theme)} style={{ marginTop: 60 }} />
           ) : (
             <ScrollView contentContainerStyle={[s.scroll, { paddingBottom: bottomPad }]} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#4F46E5']} tintColor={'#4F46E5'} />}>
               {expenses.length === 0 ? (
@@ -584,7 +586,7 @@ const ExpenseScreen = ({ navigation, route }) => {
             </ScrollView>
           )}
 
-          <TouchableOpacity style={[s.fab, { bottom: 24 + fabInsets.bottom }]} activeOpacity={0.8} onPress={() => { resetExpenseForm(); setView('APPLY'); }}>
+          <TouchableOpacity style={[s.fab, { bottom: 24 + fabInsets.bottom }]} activeOpacity={0.8} onPress={() => { if (blockViewOnly()) return; resetExpenseForm(); setView('APPLY'); }}>
             <Plus color="#FFF" size={28} />
           </TouchableOpacity>
         </View>
@@ -602,7 +604,7 @@ const ExpenseScreen = ({ navigation, route }) => {
               {attachedFiles.length === 0 && (
                 <>
                   <TouchableOpacity style={s.addFilesBtn} onPress={pickFile}>
-                    <Paperclip color={COLORS.primaryDeep} size={14} />
+                    <Paperclip color={iconColor(COLORS.primaryDeep, theme)} size={14} />
                     <Text style={s.addFilesText}> Add file  (JPG, JPEG, PDF)</Text>
                   </TouchableOpacity>
                   {canReadBills(user) && (
@@ -623,7 +625,7 @@ const ExpenseScreen = ({ navigation, route }) => {
                 <View style={[s.billNote, billRead.status === 'failed' ? s.billNoteBad : billRead.status === 'done' && (billRead.filled.length || (billRead.matched.length && !billRead.suggestions.length)) ? s.billNoteGood : { borderColor: theme.inputBorder }]}>
                   {billRead.status === 'reading' && (
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <ActivityIndicator size="small" color={COLORS.primaryDeep} />
+                      <ActivityIndicator size="small" color={iconColor(COLORS.primaryDeep, theme)} />
                       <Text style={[s.billNoteText, { color: theme.text, marginLeft: 8 }]}>Reading the bill…</Text>
                     </View>
                   )}
@@ -699,8 +701,8 @@ const ExpenseScreen = ({ navigation, route }) => {
             <View style={s.inputBox}>
               <Text style={[s.label, { color: theme.textMuted }]}>Authorised By *</Text>
               {authPersons.length === 0 ? (
-                <View style={[s.inputRow, { backgroundColor: '#FEF3C7', borderColor: '#D97706' }]}>
-                  <Text style={[s.inputVal, { color: '#92400E' }]}>Not assigned — contact HR</Text>
+                <View style={[s.inputRow, { backgroundColor: theme.isDark ? '#D9770626' : '#FEF3C7', borderColor: '#D97706' }]}>
+                  <Text style={[s.inputVal, { color: theme.isDark ? '#FCD34D' : '#92400E' }]}>Not assigned — contact HR</Text>
                 </View>
               ) : authPersons.length === 1 ? (
                 <View style={[s.inputRow, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}>
@@ -718,8 +720,8 @@ const ExpenseScreen = ({ navigation, route }) => {
             <View style={s.inputBox}>
               <Text style={[s.label, { color: theme.textMuted }]}>Approved By *</Text>
               {appPersons.length === 0 ? (
-                <View style={[s.inputRow, { backgroundColor: '#FEF3C7', borderColor: '#D97706' }]}>
-                  <Text style={[s.inputVal, { color: '#92400E' }]}>Not assigned — contact HR</Text>
+                <View style={[s.inputRow, { backgroundColor: theme.isDark ? '#D9770626' : '#FEF3C7', borderColor: '#D97706' }]}>
+                  <Text style={[s.inputVal, { color: theme.isDark ? '#FCD34D' : '#92400E' }]}>Not assigned — contact HR</Text>
                 </View>
               ) : appPersons.length === 1 ? (
                 <View style={[s.inputRow, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}>
@@ -772,7 +774,7 @@ const ExpenseScreen = ({ navigation, route }) => {
       <SelectionModal visible={showAuthPicker} title="Authorised By" options={authPersons} selectedValue={authBy?.key} labelKey="name" valueKey="key" onClose={() => setShowAuthPicker(false)} onSelect={setAuthBy} />
       <SelectionModal visible={showAppPicker} title="Approved By" options={appPersons} selectedValue={appBy?.key} labelKey="name" valueKey="key" onClose={() => setShowAppPicker(false)} onSelect={setAppBy} />
 
-      <CalendarModal visible={showDatePicker} selectedDate={expenseDate} minDate={user?.joining_date || undefined} onClose={() => setShowDatePicker(false)} onConfirm={(d) => { setExpenseDate(d); setShowDatePicker(false); }} />
+      <CalendarModal visible={showDatePicker} selectedDate={expenseDate} minDate={limits.minDate || user?.joining_date || undefined} maxDate={limits.maxDate} onClose={() => setShowDatePicker(false)} onConfirm={(d) => { setExpenseDate(d); setShowDatePicker(false); }} />
 
       {/* Detail Expanding Modal */}
       {detailModal && (
@@ -799,13 +801,17 @@ const ExpenseScreen = ({ navigation, route }) => {
                 {!!detailModal.image && (
                   <TouchableOpacity
                     style={[dm.fileChip, { backgroundColor: theme.cardSoft, borderColor: theme.border }]}
-                    onPress={() => {
-                      const url = `${IMAGE_ROOT}/expense/${companyFolder(user.user_id)}/${detailModal.image}`;
-                      Linking.openURL(url).catch(() => showAlert('error', 'Error', 'Could not open attachment.'));
-                    }}
+                    onPress={() => (isWebsiteUpload(detailModal.image)
+                      // uploaded on the website: shown only behind its login, so fetched with the app's token
+                      ? openAttachment(`${REVAMP_ORIGIN}${String(detailModal.image).trim()}`, detailModal.expense_type_name,
+                        () => ExpenseAttachmentApi.download(detailModal.emp_expenses_pkey, attachmentCacheName(detailModal)))
+                      : openAttachment(`${IMAGE_ROOT}/expense/${companyFolder(user.user_id)}/${detailModal.image}`, detailModal.expense_type_name))}
+                    disabled={attachmentBusy}
                     activeOpacity={0.7}
                   >
-                    <FileText color="#DC2626" size={14} style={{ marginRight: 6 }} />
+                    {attachmentBusy
+                      ? <ActivityIndicator size="small" color="#DC2626" style={{ marginRight: 6 }} />
+                      : <FileText color="#DC2626" size={14} style={{ marginRight: 6 }} />}
                     <Text style={[dm.fileChipText, { color: theme.textLight }]}>View Attachment</Text>
                   </TouchableOpacity>
                 )}
@@ -827,6 +833,8 @@ const ExpenseScreen = ({ navigation, route }) => {
               </View>
             </View>
           </TouchableOpacity>
+          {/* Inside this Modal so the photo shows on top of it */}
+          {attachmentViewer}
         </Modal>
       )}
 

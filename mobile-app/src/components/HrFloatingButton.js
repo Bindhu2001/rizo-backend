@@ -9,6 +9,7 @@ import { tabBarHeight } from './tabBarLayout';
 import { useTheme } from './ThemeContext';
 import { HrQueriesApi } from '../services/RevampApi';
 import { getLoggedUser } from '../services/LocalDB';
+import { useMenuAccess, planBlock } from '../services/MenuAccess';
 
 // Connect to HR as a floating round icon, like the web employee login's chat bubble: shown on the main tab
 // screens, with a badge for unread HR replies. Drag it anywhere (like the Ask RIZO logo on the web); the spot is
@@ -25,7 +26,11 @@ const HrFloatingButton = ({ currentRoute, navigationRef }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width: W, height: H } = useWindowDimensions();
-  const visible = TAB_SCREENS.includes(currentRoute);
+  // Not shown when the company's plan doesn't give Connect to HR, or the plan has ended (services/MenuAccess.js)
+  const [userId, setUserId] = useState(null);
+  useEffect(() => { getLoggedUser().then((u) => setUserId(u?.user_id || null)).catch(() => {}); }, [currentRoute]);
+  const planLocked = planBlock(useMenuAccess(userId), 'hr-connect') === 'plan'; // view only still opens it
+  const visible = TAB_SCREENS.includes(currentRoute) && !planLocked;
   const [unread, setUnread] = useState(0);
 
   // Keep the whole icon on screen: below the status bar, above the home bar

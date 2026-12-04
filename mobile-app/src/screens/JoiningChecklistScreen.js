@@ -3,7 +3,7 @@ import { View, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, Activit
 import { useFocusEffect } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
 import { CheckCircle2, XCircle, FileText } from 'lucide-react-native';
-import { Text } from '../components/AppText';
+import { Text, iconColor } from '../components/AppText';
 import { moderateScale, COLORS } from '../components/Theme';
 import { useTheme } from '../components/ThemeContext';
 import CustomAlert from '../components/CustomAlert';
@@ -188,7 +188,7 @@ const JoiningChecklistScreen = ({ navigation, route }) => {
                 {data.documents.length === 0 && <Text style={[s.rowSub, { color: theme.textMuted }]}>No documents added yet.</Text>}
                 {data.documents.map((d) => (
                   <View key={d.id} style={s.docRow}>
-                    <FileText color={COLORS.primaryDeep} size={18} />
+                    <FileText color={iconColor(COLORS.primaryDeep, theme)} size={18} />
                     <Text style={[s.docText, { color: theme.text }]} numberOfLines={1}>{d.type} · {d.number}</Text>
                     <Text style={[s.rowSub, { color: theme.textMuted }]}>{d.hasFile ? 'File added' : 'No file'}</Text>
                   </View>
@@ -222,7 +222,7 @@ const JoiningChecklistScreen = ({ navigation, route }) => {
           <View style={[s.note, { borderColor: theme.border }, reading.status === 'done' && reading.filled.length > 0 && s.noteGood, reading.status === 'failed' && s.noteBad]}>
             {reading.status === 'reading' && (
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <ActivityIndicator size="small" color={COLORS.primaryDeep} />
+                <ActivityIndicator size="small" color={iconColor(COLORS.primaryDeep, theme)} />
                 <Text style={[s.noteText, { color: theme.text, marginLeft: 8 }]}>Reading the document…</Text>
               </View>
             )}

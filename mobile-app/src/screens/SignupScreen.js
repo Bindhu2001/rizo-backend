@@ -4,7 +4,7 @@ import {
   Platform,
   FlatList, Modal, StatusBar, Image, ActivityIndicator, Switch, BackHandler,
 } from 'react-native';
-import { Text, TextInput } from '../components/AppText';
+import { Text, TextInput, iconColor } from '../components/AppText';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -120,7 +120,7 @@ const SimplePickerModal = ({ visible, title, options, selected, onClose, onSelec
               onPress={() => { onSelect(opt); onClose(); }}
             >
               <Text style={[st.countryItemText, { color: theme.textLight }, selected === opt && st.countryItemActive]}>{opt}</Text>
-              {selected === opt && <Check color={PURPLE} size={18} />}
+              {selected === opt && <Check color={iconColor(PURPLE, theme)} size={18} />}
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -174,7 +174,7 @@ const CountryPickerModal = ({ visible, countries, selected, onClose, onSelect })
                 <Text style={[st.countryItemText, { color: theme.textLight }, selected?.id === c.id && st.countryItemActive]}>
                   {c.country_name}
                 </Text>
-                {selected?.id === c.id && <Check color={PURPLE} size={18} />}
+                {selected?.id === c.id && <Check color={iconColor(PURPLE, theme)} size={18} />}
               </TouchableOpacity>
             )}
           />
@@ -217,6 +217,7 @@ const SignupScreen = ({ navigation }) => {
 
   const [loading, setLoading] = useState(false);
   const [carouselIndex, setCarouselIndex] = useState(0);
+  const [slideW, setSlideW] = useState(width); // the welcome carousel's real width on screen (set by its onLayout)
   const [alertCfg, setAlertCfg] = useState(null);
 
   const showAlert = (type, title, message, buttons) =>
@@ -712,14 +713,18 @@ const SignupScreen = ({ navigation }) => {
     return (
       <View style={[st.container, { backgroundColor: theme.bg }]}>
         <StatusBar barStyle={theme.statusBarStyle} backgroundColor={theme.bg} />
+        {/* Each slide is exactly as wide as the list on screen (measured), not the width read when the app started:
+            on some Android phones those differ, and the next slide showed at the side while paging. */}
         <FlatList
           data={SLIDES}
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
-          onMomentumScrollEnd={e => setCarouselIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
+          onLayout={e => { const w = Math.round(e.nativeEvent.layout.width); if (w > 0 && w !== slideW) setSlideW(w); }}
+          getItemLayout={(_, i) => ({ length: slideW, offset: slideW * i, index: i })}
+          onMomentumScrollEnd={e => setCarouselIndex(Math.round(e.nativeEvent.contentOffset.x / slideW))}
           renderItem={({ item }) => (
-            <View style={{ width }}>
+            <View style={{ width: slideW }}>
               <View style={[st.carouselTop, { backgroundColor: theme.bg }]}>
                 <Image source={item.img} style={st.carouselImg} resizeMode="contain" />
               </View>

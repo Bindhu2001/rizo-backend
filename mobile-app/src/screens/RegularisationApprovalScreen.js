@@ -3,7 +3,7 @@ import {
   View, StyleSheet, TouchableOpacity,
   ActivityIndicator, Dimensions, FlatList, StatusBar, Modal, Pressable, Image
 } from 'react-native';
-import { Text, TextInput } from '../components/AppText';
+import { Text, TextInput, iconColor, tintBg, tintBorder, iconOnTint } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
@@ -15,6 +15,9 @@ import { useTheme } from '../components/ThemeContext';
 import axios from 'axios';
 import { useFocusEffect } from '@react-navigation/native';
 import { API_ENDPOINTS } from '../constants/Config';
+import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { useMonthInPeriod, monthOptions, calendarPeriod } from '../services/WorkPeriod';
+import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 
 const HIST_FILTERS = {
   Approved:               { label: 'Approved',         color: '#16A34A', bg: '#DCFCE7' },
@@ -32,6 +35,8 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
   const [loading, setLoading] = useState(true);
   // This month in India time (toISOString is UTC: from 00:00 to 05:30 on the 1st it gave last month)
   const [currentMonthStr, setCurrentMonthStr] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
+  // Months = the manager's own attendance-cycle months, joining to last working date (services/WorkPeriod.js)
+  const period = useMonthInPeriod(user, currentMonthStr, setCurrentMonthStr, null);
   const [showMonthPicker, setShowMonthPicker] = useState(false);
   const [requests, setRequests] = useState([]);
   
@@ -48,6 +53,14 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
   const histMeta = HIST_FILTERS[histFilter] || HIST_FILTERS.Approved;
 
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
+  // Regularisation not in the company's plan under plan control View only: the queue is shown, no actions
+  const viewOnly = usePlanViewOnly(user?.user_id, 'approvals.regularisation');
+  const blockViewOnly = () => {
+    if (!viewOnly) return false;
+    showAlert('info', VIEW_ONLY_MESSAGE.title, VIEW_ONLY_MESSAGE.message);
+    return true;
+  };
+  const openAction = (item, type) => { if (!blockViewOnly()) setActionModal({ visible: true, item, type }); };
 
   useEffect(() => {
     if (!user) {
@@ -96,6 +109,7 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
   };
 
   const handleCancelReg = (item) => {
+    if (blockViewOnly()) return;
     const regId = item.id || item.emp_attendance_regularisation_pkey;
     if (!regId) {
       showAlert('error', 'Error', 'Cannot cancel: regularisation ID not found in this record.');
@@ -139,6 +153,7 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
   }, [activeTab, currentMonthStr, histFilter]);
 
   const handleAction = async () => {
+    if (blockViewOnly()) return;
     if (!remarks.trim()) {
       showAlert('warning', 'Required', 'Please enter remarks.');
       return;
@@ -171,17 +186,8 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
     }
   };
 
-  const pastMonths = [];
-  const currentDate = new Date();
-  for (let i = 0; i < 12; i++) {
-    const d = new Date(currentDate.getFullYear(), currentDate.getMonth() - i, 1);
-    const yr = d.getFullYear();
-    const mo = String(d.getMonth() + 1).padStart(2, '0');
-    pastMonths.push({
-      label: d.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
-      value: `${yr}-${mo}`
-    });
-  }
+  // The month picker: only the manager's months (joining to last working date), attendance-cycle based
+  const pastMonths = monthOptions(period || calendarPeriod(user?.user_id, user?.joining_date));
 
   const renderItem = ({ item }) => (
     <View style={[s.card, { backgroundColor: theme.card }]}>
@@ -190,8 +196,8 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
           <Text style={[s.empName, { color: theme.text }]}>{item.employee_name}</Text>
           <Text style={[s.empId, { color: theme.textLight }]}>{item.empid || item.employee_id}</Text>
         </View>
-        <View style={[s.typeBadge, { backgroundColor: (item.direction || item.type) === 'Late In' ? '#FFF3E0' : '#E3F2FD' }]}>
-          <Text style={[s.typeText, { color: (item.direction || item.type) === 'Late In' ? '#E65100' : '#1565C0' }]}>{item.direction || item.type}</Text>
+        <View style={[s.typeBadge, { backgroundColor: (item.direction || item.type) === 'Late In' ? tintBg('#E65100', theme, '#FFF3E0') : tintBg('#1565C0', theme, '#E3F2FD') }]}>
+          <Text onTint style={[s.typeText, { color: (item.direction || item.type) === 'Late In' ? '#E65100' : '#1565C0' }]}>{item.direction || item.type}</Text>
         </View>
       </View>
 
@@ -216,19 +222,19 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
 
       <View style={s.actions}>
         <TouchableOpacity 
-          style={[s.actionBtn, s.rejectBtn]} 
-          onPress={() => setActionModal({ visible: true, item, type: 'REJECT' })}
+          style={[s.actionBtn, s.rejectBtn, theme.isDark && { backgroundColor: tintBg('#EF4444', theme), borderColor: tintBorder('#EF4444', theme) }]} 
+          onPress={() => openAction(item, 'REJECT')}
         >
-          <XCircle size={18} color="#EF4444" />
-          <Text style={s.rejectBtnText}>Reject</Text>
+          <XCircle size={18} color={iconOnTint('#EF4444', theme)} />
+          <Text onTint style={s.rejectBtnText}>Reject</Text>
         </TouchableOpacity>
         
         <TouchableOpacity 
-          style={[s.actionBtn, s.approveBtn]} 
-          onPress={() => setActionModal({ visible: true, item, type: 'APPROVE' })}
+          style={[s.actionBtn, s.approveBtn, theme.isDark && { backgroundColor: tintBg('#16A34A', theme), borderColor: tintBorder('#16A34A', theme) }]} 
+          onPress={() => openAction(item, 'APPROVE')}
         >
-          <CheckCircle size={18} color="#16A34A" />
-          <Text style={s.approveBtnText}>Approve</Text>
+          <CheckCircle size={18} color={iconOnTint('#16A34A', theme)} />
+          <Text onTint style={s.approveBtnText}>Approve</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -244,6 +250,7 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
         <Text style={[s.headerTitle, { color: theme.text }]}>Reg. Approvals</Text>
         <View style={{ width: 44 }} />
       </View>
+      <ViewOnlyBar visible={viewOnly} />
 
       <View style={[s.monthBar, { backgroundColor: theme.bg, borderBottomColor: theme.divider }]}>
         <TouchableOpacity style={[s.monthDropdown, theme.isDark && { backgroundColor: theme.cardSoft }]} onPress={() => setShowMonthPicker(true)}>
@@ -282,13 +289,13 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
         <View style={{ flex: 1 }}>
           {/* Filter dropdown */}
           <TouchableOpacity style={[s.histFilterDropdown, { backgroundColor: theme.card, borderColor: theme.border }]} onPress={() => setShowHistFilterPicker(true)} activeOpacity={0.8}>
-            <View style={[s.histFilterDot, { backgroundColor: histMeta.color }]} />
+            <View style={[s.histFilterDot, { backgroundColor: iconColor(histMeta.color, theme) }]} />
             <Text style={[s.histFilterText, { color: theme.text }]}>{histMeta.label}</Text>
             <ChevronDown size={18} color={theme.textLight} />
           </TouchableOpacity>
 
           {histLoading ? (
-            <View style={s.loaderWrap}><ActivityIndicator size="large" color={COLORS.primaryDeep} /></View>
+            <View style={s.loaderWrap}><ActivityIndicator size="large" color={iconColor(COLORS.primaryDeep, theme)} /></View>
           ) : (
             <FlatList
               data={historyData}
@@ -312,8 +319,8 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
                     <View style={s.histBody}>
                       <View style={s.histHeader}>
                         <Text style={[s.histEmpName, { color: theme.text }]}>{(item.employee_name || '').trim()}</Text>
-                        <View style={[s.histBadge, { backgroundColor: badgeBg }]}>
-                          <Text style={[s.histBadgeText, { color: badgeText }]}>{item.direction || item.type || ''}</Text>
+                        <View style={[s.histBadge, { backgroundColor: tintBg(badgeText, theme, badgeBg) }]}>
+                          <Text onTint style={[s.histBadgeText, { color: badgeText }]}>{item.direction || item.type || ''}</Text>
                         </View>
                       </View>
                       <View style={s.histDetail}>
@@ -340,7 +347,7 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
                         >
                           {cancellingId === (item.id || item.emp_attendance_regularisation_pkey)
                             ? <ActivityIndicator size="small" color="#DC2626" />
-                            : <Text style={s.histCancelBtnText}>Cancel Regularisation</Text>}
+                            : <Text onTint style={s.histCancelBtnText}>Cancel Regularisation</Text>}
                         </TouchableOpacity>
                       )}
                     </View>
@@ -425,7 +432,7 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
                   onPress={() => { setHistFilter(key); setShowHistFilterPicker(false); }}
                 >
                   <View style={s.sheetItemRow}>
-                    <View style={[s.histFilterDot, { backgroundColor: meta.color }]} />
+                    <View style={[s.histFilterDot, { backgroundColor: iconColor(meta.color, theme) }]} />
                     <Text style={[s.sheetItemText, { color: theme.textLight }, histFilter === key && s.sheetItemActive]}>{meta.label}</Text>
                   </View>
                 </TouchableOpacity>

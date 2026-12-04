@@ -3,7 +3,7 @@ import {
   View, StyleSheet, TouchableOpacity, FlatList, ActivityIndicator,
   Platform, RefreshControl, BackHandler,
 } from 'react-native';
-import { Text, TextInput } from '../components/AppText';
+import { Text, TextInput, tintBg, iconOnTint } from '../components/AppText';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -18,6 +18,8 @@ import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the f
 import { useFooterPadding } from '../components/KeyboardDoneBar';
 import { useTheme } from '../components/ThemeContext';
 import { HrQueriesApi, apiErrorMessage, loadFailureAlertUnlessOffline } from '../services/RevampApi';
+import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 
 // "Connect to HR" — the employee's own conversations with HR (rizo-revamp hr_queries), laid out like
 // the web ESS widget (components/ess/HrConnectWidget.tsx): greeting header with "New conversation",
@@ -187,6 +189,8 @@ const HrConnectScreen = ({ navigation, route }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [view, setView] = useState('list');
   const [alertCfg, setAlertCfg] = useState(null);
+  // Connect to HR not in the company's plan under plan control View only: past conversations only
+  const viewOnly = usePlanViewOnly(user?.user_id, 'hr-connect');
 
   const load = async () => {
     try {
@@ -271,12 +275,12 @@ const HrConnectScreen = ({ navigation, route }) => {
             </Text>
           )}
           <View style={s.pills}>
-            <View style={[s.pill, { backgroundColor: st.bg }]}><Text style={[s.pillText, { color: st.text }]}>{item.status}</Text></View>
+            <View style={[s.pill, { backgroundColor: tintBg(st.text, theme, st.bg) }]}><Text onTint style={[s.pillText, { color: st.text }]}>{item.status}</Text></View>
             <Text style={[s.catSmall, { color: theme.textMuted }]} numberOfLines={1}>{item.category}</Text>
             {!!item.escalated && (
-              <View style={[s.pill, s.pillRow, { backgroundColor: '#FEE2E2' }]}>
-                <TriangleAlert color="#991B1B" size={10} />
-                <Text style={[s.pillText, { color: '#991B1B', marginLeft: 3 }]}>Escalated</Text>
+              <View style={[s.pill, s.pillRow, { backgroundColor: tintBg('#991B1B', theme, '#FEE2E2') }]}>
+                <TriangleAlert color={iconOnTint('#991B1B', theme)} size={10} />
+                <Text onTint style={[s.pillText, { color: '#991B1B', marginLeft: 3 }]}>Escalated</Text>
               </View>
             )}
           </View>
@@ -294,7 +298,7 @@ const HrConnectScreen = ({ navigation, route }) => {
         subtitle={<><ShieldCheck color={theme.textLight} size={12} /><Text style={[s.panelSubText, { color: theme.textLight, marginLeft: 5 }]}>Only HR can see your conversations</Text></>}
         onBack={() => navigation.goBack()}
       >
-        <TouchableOpacity onPress={() => setView('new')} activeOpacity={0.85} style={[s.newCard, { backgroundColor: hrFill(theme) }]}>
+        <TouchableOpacity onPress={() => (viewOnly ? setAlertCfg({ type: 'info', ...VIEW_ONLY_MESSAGE }) : setView('new'))} activeOpacity={0.85} style={[s.newCard, { backgroundColor: hrFill(theme) }, viewOnly && { opacity: 0.5 }]}>
           <View style={s.newIcon}><Plus color="#FFF" size={17} /></View>
           <View style={{ flex: 1 }}>
             <Text style={s.newTitle}>New conversation</Text>

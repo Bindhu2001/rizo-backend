@@ -1,6 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl } from 'react-native';
-import { Text } from '../components/AppText';
+import { Text, iconColor, tintBg } from '../components/AppText';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
@@ -111,7 +111,7 @@ const MyTeamScreen = ({ navigation }) => {
   const renderStatus = (p) => {
     const line = (text, color, sub) => (
       <View style={s.statusBox}>
-        <Text style={[s.statusText, { color }]} numberOfLines={1}>{text}</Text>
+        <Text onTint style={[s.statusText, { color }]} numberOfLines={1}>{text}</Text>
         {!!sub && <Text style={[s.statusSub, { color: theme.textMuted }]} numberOfLines={1}>{sub}</Text>}
       </View>
     );
@@ -240,8 +240,8 @@ const MyTeamScreen = ({ navigation }) => {
             return (
               <View key={r.key} style={[s.card, { backgroundColor: theme.card }]}>
                 <View style={s.cardTop}>
-                  <View style={[s.roleIcon, { backgroundColor: theme.isDark ? 'rgba(255,255,255,0.06)' : r.bg }]}>
-                    <r.Icon color={r.color} size={18} />
+                  <View style={[s.roleIcon, { backgroundColor: tintBg(r.color, theme, r.bg) }]}>
+                    <r.Icon color={iconColor(r.color, theme)} size={18} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[s.roleTitle, { color: theme.text }]}>{r.title}</Text>
@@ -257,7 +257,7 @@ const MyTeamScreen = ({ navigation }) => {
                   <Text style={[s.summaryText, { color: theme.text, flex: 1, marginRight: moderateScale(8) }]}>
                     {group.size} {group.size === 1 ? 'member' : 'members'}
                     {summaryParts(group, out).map((part) => (
-                      <Text key={part.text}> · <Text style={{ color: part.color }}>{part.text}</Text></Text>
+                      <Text key={part.text}> · <Text onTint style={{ color: part.color }}>{part.text}</Text></Text>
                     ))}
                   </Text>
                   {expanded ? <ChevronUp color={theme.textLight} size={20} /> : <ChevronDown color={theme.textLight} size={20} />}

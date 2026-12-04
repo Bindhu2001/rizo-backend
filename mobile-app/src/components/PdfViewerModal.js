@@ -4,7 +4,7 @@ import { WebView } from 'react-native-webview';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Share2 } from 'lucide-react-native';
 import * as FileSystem from 'expo-file-system/legacy';
-import { Text } from './AppText';
+import { Text, iconColor } from './AppText';
 import { useTheme } from './ThemeContext';
 import { COLORS, moderateScale } from './Theme';
 
@@ -126,7 +126,7 @@ const PdfViewerModal = ({ visible, uri, title, onClose, onShare }) => {
             </View>
           ) : !rendered ? (
             <View style={[styles.center, StyleSheet.absoluteFill]} pointerEvents="none">
-              <ActivityIndicator size="large" color={COLORS.primaryDeep} />
+              <ActivityIndicator size="large" color={iconColor(COLORS.primaryDeep, theme)} />
             </View>
           ) : null}
         </View>

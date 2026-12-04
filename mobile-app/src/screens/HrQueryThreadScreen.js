@@ -3,7 +3,7 @@ import {
   View, StyleSheet, TouchableOpacity, FlatList, ActivityIndicator, 
   Platform, Keyboard, AppState,
 } from 'react-native';
-import { Text, TextInput } from '../components/AppText';
+import { Text, TextInput, tintBg, iconOnTint } from '../components/AppText';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
 import { Send, TriangleAlert, ShieldCheck, CheckCircle2, Lock, Check, Clock, X } from 'lucide-react-native';
@@ -15,6 +15,8 @@ import { useFooterPadding } from '../components/KeyboardDoneBar';
 import { useTheme } from '../components/ThemeContext';
 import { HrQueriesApi, apiErrorMessage, loadFailureAlertUnlessOffline } from '../services/RevampApi';
 import { hrFill, hrAccent, PanelHeader, parseQueryDate, dayDiff } from './HrConnectScreen';
+import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 
 // One "Connect to HR" conversation, chat-style like the web ESS widget's thread view: day
 // separators, grouped bubbles with HR's avatar and name, status notes (sent / resolved /
@@ -64,6 +66,13 @@ const id = route?.params?.id;
   const [escalating, setEscalating] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [alertCfg, setAlertCfg] = useState(null);
+  // Connect to HR not in the company's plan under plan control View only: the conversation is shown, no replies
+  const viewOnly = usePlanViewOnly(route?.params?.user?.user_id, 'hr-connect');
+  const blockViewOnly = () => {
+    if (!viewOnly) return false;
+    setAlertCfg({ type: 'info', ...VIEW_ONLY_MESSAGE });
+    return true;
+  };
   const listRef = useRef(null);
 
   const load = async ({ silent = false } = {}) => {
@@ -113,6 +122,7 @@ const id = route?.params?.id;
   };
 
   const send = () => {
+    if (blockViewOnly()) return;
     const text = reply.trim();
     if (!text) return;
     const key = `local-${Date.now()}`;
@@ -127,6 +137,7 @@ const id = route?.params?.id;
   };
 
   const withdraw = () => {
+    if (blockViewOnly()) return;
     setAlertCfg({
       type: 'warning',
       title: 'Withdraw this query?',
@@ -152,6 +163,7 @@ const id = route?.params?.id;
   };
 
   const escalate = () => {
+    if (blockViewOnly()) return;
     setAlertCfg({
       type: 'warning',
       title: 'Escalate this conversation?',
@@ -305,9 +317,9 @@ const id = route?.params?.id;
       <Text style={[s.subText, { color: theme.textLight }]}>{query.category}</Text>
       <View style={[s.headerPill, { backgroundColor: theme.cardSoft }]}><Text style={[s.headerPillText, { color: theme.text }]}>{status}</Text></View>
       {!!query.escalated && (
-        <View style={[s.headerPill, s.pillRow, { backgroundColor: '#FEE2E2' }]}>
-          <TriangleAlert color="#991B1B" size={10} />
-          <Text style={[s.headerPillText, { color: '#991B1B', marginLeft: 3 }]}>Escalated</Text>
+        <View style={[s.headerPill, s.pillRow, { backgroundColor: tintBg('#991B1B', theme, '#FEE2E2') }]}>
+          <TriangleAlert color={iconOnTint('#991B1B', theme)} size={10} />
+          <Text onTint style={[s.headerPillText, { color: '#991B1B', marginLeft: 3 }]}>Escalated</Text>
         </View>
       )}
     </>
@@ -317,6 +329,7 @@ const id = route?.params?.id;
     <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
       <CustomAlert config={alertCfg} onClose={() => setAlertCfg(null)} />
       <PanelHeader title={query?.subject || 'Loading…'} subtitle={subtitle} onBack={() => navigation.goBack()} />
+      <ViewOnlyBar visible={viewOnly} style={{ marginTop: moderateScale(8) }} />
 
       <KeyboardSafeView style={[s.body, { backgroundColor: theme.bg }]} behavior={KEYBOARD_AVOID_BEHAVIOR}>
         {!query ? (

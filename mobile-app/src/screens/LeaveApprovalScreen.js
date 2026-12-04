@@ -3,7 +3,7 @@ import {
   View, StyleSheet, TouchableOpacity, SectionList, FlatList,
   Pressable, Modal, ActivityIndicator, StatusBar
 } from 'react-native';
-import { Text, TextInput } from '../components/AppText';
+import { Text, TextInput, badgeBg, iconColor, iconOnPurple, iconOnTint, tintBg, tintBorder } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
@@ -17,6 +17,7 @@ import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the f
 import { useTheme } from '../components/ThemeContext';
 import axios from 'axios';
 import { useFocusEffect } from '@react-navigation/native';
+import { useMonthInPeriod, monthOptions, calendarPeriod } from '../services/WorkPeriod';
 import { API_ENDPOINTS } from '../constants/Config';
 
 // 1 -> '1 day', 1.5 -> '1.5 days'
@@ -68,6 +69,8 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
   const [processing, setProcessing] = useState(false);
   // This month in India time (toISOString is UTC: from 00:00 to 05:30 on the 1st it gave last month)
   const [currentMonthStr, setCurrentMonthStr] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
+  // Months = the manager's own months, joining to last working date (services/WorkPeriod.js)
+  const period = useMonthInPeriod(user, currentMonthStr, setCurrentMonthStr, null);
   const [showMonthPicker, setShowMonthPicker] = useState(false);
   const [alertCfg, setAlertCfg] = useState(null);
   const [activeTab, setActiveTab] = useState('PENDING');
@@ -243,17 +246,8 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
     if (activeTab === 'HISTORY') fetchHistory(currentMonthStr, histFilter);
   }, [activeTab, currentMonthStr, histFilter]);
 
-  const pastMonths = [];
-  const currentDate = new Date();
-  for (let i = 0; i < 12; i++) {
-    const d = new Date(currentDate.getFullYear(), currentDate.getMonth() - i, 1);
-    const yr = d.getFullYear();
-    const mo = String(d.getMonth() + 1).padStart(2, '0');
-    pastMonths.push({
-      label: d.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
-      value: `${yr}-${mo}`
-    });
-  }
+  // The month picker: only the manager's months (joining to last working date), attendance-cycle based
+  const pastMonths = monthOptions(period || calendarPeriod(user?.user_id, user?.joining_date));
 
   const openModal = (item, sectionKey, actionType) => {
     setActionModal({ visible: true, item, sectionKey, actionType });
@@ -316,15 +310,15 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
               <Text style={[s.empName, { color: theme.text }]}>{item.employee_name || item.emp_name || 'Employee'}</Text>
               <Text style={[s.empId, { color: theme.textLight }]}>{item.employee_id || item.emp_id || ''}</Text>
               {item.taken_this_month != null && (
-                <Text style={[s.takenText, { color: Number(item.taken_this_month) > 0 ? '#B45309' : theme.textMuted }]}>
+                <Text style={[s.takenText, { color: Number(item.taken_this_month) > 0 ? (theme.isDark ? '#FBBF24' : '#B45309') : theme.textMuted }]}>
                   {Number(item.taken_this_month) > 0
                     ? `Already taken ${fmtDays(item.taken_this_month)} this month`
                     : 'No other leave this month'}
                 </Text>
               )}
             </View>
-            <View style={[s.typeBadge, { backgroundColor: meta.bg }]}>
-              <Text style={[s.typeText, { color: meta.text }]}>
+            <View style={[s.typeBadge, { backgroundColor: badgeBg(meta.text, meta.bg, theme) }]}>
+              <Text onPurple style={[s.typeText, { color: meta.text }]}>
                 {item.leave_name || item.leave_type || 'Leave'}
               </Text>
             </View>
@@ -355,22 +349,22 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
           {/* Buttons */}
           <View style={s.actions}>
             <TouchableOpacity
-              style={[s.actionBtn, s.rejectBtn]}
+              style={[s.actionBtn, s.rejectBtn, theme.isDark && { backgroundColor: tintBg('#EF4444', theme), borderColor: tintBorder('#EF4444', theme) }]}
               onPress={() => openModal(item, section.key, 'REJECT')}
             >
-              <XCircle size={18} color="#EF4444" />
-              <Text style={s.rejectBtnText}>Reject</Text>
+              <XCircle size={18} color={iconOnTint('#EF4444', theme)} />
+              <Text onTint style={s.rejectBtnText}>Reject</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[s.actionBtn, { backgroundColor: meta.bg, borderColor: meta.side + '55', borderWidth: 1 }]}
+              style={[s.actionBtn, { backgroundColor: badgeBg(meta.text, meta.bg, theme), borderColor: tintBorder(meta.text, theme, meta.side + '55'), borderWidth: 1 }]}
               onPress={() => openModal(item, section.key, 'APPROVE')}
             >
               {section.key === 'authorizer'
-                ? <ShieldCheck size={18} color={meta.text} />
-                : <CheckCircle size={18} color={meta.text} />
+                ? <ShieldCheck size={18} color={iconOnPurple(meta.text, theme)} />
+                : <CheckCircle size={18} color={iconOnPurple(meta.text, theme)} />
               }
-              <Text style={[s.approveBtnText, { color: meta.text }]}>{meta.btnLabel}</Text>
+              <Text onPurple style={[s.approveBtnText, { color: meta.text }]}>{meta.btnLabel}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -408,7 +402,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
 
       {activeTab === 'PENDING' ? (
         loading ? (
-          <View style={s.loaderWrap}><ActivityIndicator size="large" color={COLORS.primaryDeep} /></View>
+          <View style={s.loaderWrap}><ActivityIndicator size="large" color={iconColor(COLORS.primaryDeep, theme)} /></View>
         ) : (
           <SectionList
             sections={sections}
@@ -431,13 +425,13 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
         <View style={{ flex: 1 }}>
           {/* Role-aware filter dropdown */}
           <TouchableOpacity style={[s.histFilterDropdown, { backgroundColor: theme.card, borderColor: theme.border }]} onPress={() => setShowHistFilterPicker(true)} activeOpacity={0.8}>
-            <View style={[s.histFilterDot, { backgroundColor: histMeta.color }]} />
+            <View style={[s.histFilterDot, { backgroundColor: iconColor(histMeta.color, theme) }]} />
             <Text style={[s.histFilterText, { color: theme.text }]}>{histMeta.label}</Text>
             <ChevronDown size={18} color={theme.textLight} />
           </TouchableOpacity>
 
           {histLoading ? (
-            <View style={s.loaderWrap}><ActivityIndicator size="large" color={COLORS.primaryDeep} /></View>
+            <View style={s.loaderWrap}><ActivityIndicator size="large" color={iconColor(COLORS.primaryDeep, theme)} /></View>
           ) : (
             <FlatList
               data={historyData}
@@ -454,8 +448,8 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
                     <View style={s.histBody}>
                       <View style={s.histHeader}>
                         <Text style={[s.histEmpName, { color: theme.text }]}>{(item.employee_name || '').trim()}</Text>
-                        <View style={[s.histBadge, { backgroundColor: f.bg }]}>
-                          <Text style={[s.histBadgeText, { color: f.color }]}>{(item.leave_type || '').trim()}</Text>
+                        <View style={[s.histBadge, { backgroundColor: badgeBg(f.color, f.bg, theme) }]}>
+                          <Text onPurple style={[s.histBadgeText, { color: f.color }]}>{(item.leave_type || '').trim()}</Text>
                         </View>
                       </View>
                       <View style={s.histDates}>
@@ -464,8 +458,8 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
                           {item.FROMDATE}{item.TODATE && item.TODATE !== item.FROMDATE ? ` – ${item.TODATE}` : ''}
                         </Text>
                         {item.leave_days ? (
-                          <View style={[s.histDaysBadge, { backgroundColor: f.bg }]}>
-                            <Text style={[s.histDaysText, { color: f.color }]}>{item.leave_days} day{item.leave_days != 1 ? 's' : ''}</Text>
+                          <View style={[s.histDaysBadge, { backgroundColor: badgeBg(f.color, f.bg, theme) }]}>
+                            <Text onPurple style={[s.histDaysText, { color: f.color }]}>{item.leave_days} day{item.leave_days != 1 ? 's' : ''}</Text>
                           </View>
                         ) : null}
                       </View>
@@ -489,7 +483,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
                         >
                           {cancellingId === (item.LEAVEENTRYID || item.leave_id)
                             ? <ActivityIndicator size="small" color="#DC2626" />
-                            : <Text style={s.histCancelBtnText}>Cancel Leave</Text>}
+                            : <Text onTint style={s.histCancelBtnText}>Cancel Leave</Text>}
                         </TouchableOpacity>
                       )}
                     </View>
@@ -590,7 +584,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
                   onPress={() => { setHistFilter(key); setShowHistFilterPicker(false); }}
                 >
                   <View style={s.sheetItemRow}>
-                    <View style={[s.histFilterDot, { backgroundColor: meta.color }]} />
+                    <View style={[s.histFilterDot, { backgroundColor: iconColor(meta.color, theme) }]} />
                     <Text style={[s.sheetItemText, { color: theme.textLight }, histFilter === key && s.sheetItemActive]}>{meta.label}</Text>
                   </View>
                 </TouchableOpacity>

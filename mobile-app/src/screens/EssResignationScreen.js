@@ -10,6 +10,8 @@ import {
   EssScreen, StatusChip, Card, InfoRows, ActionButton, Loading, FieldLabel, Input, Select, DateSelect, FormSheet, BRAND, fmtDate,
 } from '../components/EssUi';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
+import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 
 // Requests › Resignation, the web employee login's ESS My Requests › Resignation (/api/ess/resignation): apply,
 // track the request, withdraw it until it is Completed. The same fields and checks; an admin-started
@@ -36,10 +38,12 @@ const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, 
 // Free text must carry real words — at least 5 characters with a letter (same as the server)
 const isMeaningfulText = (v) => v.trim().length >= 5 && /[A-Za-z]/.test(v);
 
-const EssResignationScreen = ({ navigation }) => {
+const EssResignationScreen = ({ navigation, route }) => {
   // The screen runs to the bottom edge; this keeps the last item clear of the home bar / navigation bar
   const bottomPad = useFooterPadding();
   const theme = useTheme();
+  // Employee > All Employees not in the company's plan under plan control View only: the request is shown only
+  const viewOnly = usePlanViewOnly(route?.params?.user?.user_id, 'requests.resignation');
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -48,6 +52,11 @@ const EssResignationScreen = ({ navigation }) => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [alertCfg, setAlertCfg] = useState(null);
+  const blockViewOnly = () => {
+    if (!viewOnly) return false;
+    setAlertCfg({ type: 'info', ...VIEW_ONLY_MESSAGE });
+    return true;
+  };
 
   const load = async () => {
     setLoadError(false);
@@ -63,6 +72,7 @@ const EssResignationScreen = ({ navigation }) => {
   const update = (patch) => { setForm((f) => ({ ...f, ...patch })); setError(null); };
 
   const openNew = () => {
+    if (blockViewOnly()) return;
     const authorizers = data?.authorizers || [];
     setForm({ ...EMPTY, authorised_to: authorizers.length === 1 ? String(authorizers[0].empFkey) : '' });
     setError(null);
@@ -88,6 +98,7 @@ const EssResignationScreen = ({ navigation }) => {
   };
 
   const onSave = () => {
+    if (blockViewOnly()) return;
     // Same checks as the web form / POST /api/ess/resignation, in the same order
     const missing = !form.reason ? 'Please select a reason for resignation.'
       : !form.reason_desc.trim() ? 'Please enter the reason description.'
@@ -110,7 +121,7 @@ const EssResignationScreen = ({ navigation }) => {
     });
   };
 
-  const withdraw = () => setAlertCfg({
+  const withdraw = () => !blockViewOnly() && setAlertCfg({
     type: 'warning',
     title: 'Withdraw Resignation',
     message: 'Do you want to withdraw your resignation request?',
@@ -135,6 +146,7 @@ const EssResignationScreen = ({ navigation }) => {
 
   return (
     <EssScreen title="Resignation" onBack={() => navigation.goBack()}>
+      <ViewOnlyBar visible={viewOnly} style={{ marginTop: moderateScale(8) }} />
       {!data && !loadError ? <Loading /> : (
         <ScrollView contentContainerStyle={{ paddingBottom: bottomPad }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
           <View style={s.intro}>

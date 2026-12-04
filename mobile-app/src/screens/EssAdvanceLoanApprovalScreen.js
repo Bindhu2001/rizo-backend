@@ -11,6 +11,8 @@ import {
   fmtDate, fmtAmt, fmtPercent, resolveEmpId, FilterBar, ALL, monthFilterOptions, valueFilterOptions, monthOf, rangeInMonth, currentMonth,
 } from '../components/EssUi';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
+import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { useMonthInPeriod } from '../services/WorkPeriod';
 
 // Approvals › Advance & Loan, the web employee login's ESS Approvals › Advance & Loan: salary advance and loan
 // requests the viewer was listed on as authorizer / approver (/api/advances|loans/requests?queue=1), the same
@@ -27,10 +29,14 @@ const EssAdvanceLoanApprovalScreen = ({ navigation, route }) => {
   const bottomPad = useFooterPadding();
   const theme = useTheme();
   const user = route.params?.user;
+  // Loans & Advances not in the company's plan under plan control View only: the queue is shown, no actions
+  const viewOnly = usePlanViewOnly(user?.user_id, 'approvals.advance-loan');
   const [empId, setEmpId] = useState(Number(user?.emp_pkey) || 0);
   const [tab, setTab] = useState('pending');
   // History: this month by default; Pending ignores the month so nothing waiting on you is hidden
   const [month, setMonth] = useState(currentMonth());
+  // Months = the employee's attendance-cycle months, joining to last working date (services/WorkPeriod.js)
+  useMonthInPeriod(user, month, setMonth, ALL);
   const [type, setType] = useState(ALL);
   const [status, setStatus] = useState(ALL);
   const [rows, setRows] = useState([]);
@@ -95,7 +101,7 @@ const EssAdvanceLoanApprovalScreen = ({ navigation, route }) => {
           ? [`${row.request_status} On`, `${fmtDate(row.reviewed_date)}${row.reviewed_by_name ? ` by ${row.reviewed_by_name}` : ''}`] : null,
         row.request_status === 'Rejected' && row.admin_remarks ? ['Rejection Remarks', row.admin_remarks] : null,
       ]} />
-      {tab === 'pending' && state.kind === 'pending' && (
+      {tab === 'pending' && state.kind === 'pending' && !viewOnly && (
         <View style={s.actions}>
           <ActionButton label={LABELS[state.action]} tone={state.action} soft onPress={() => setSheet({ row, action: state.action })} />
           <ActionButton label="Reject" tone="reject" soft onPress={() => setSheet({ row, action: 'reject' })} />
@@ -108,6 +114,7 @@ const EssAdvanceLoanApprovalScreen = ({ navigation, route }) => {
   const r = sheet?.row;
   return (
     <EssScreen title="Advance & Loan Approvals" onBack={() => navigation.goBack()}>
+      <ViewOnlyBar visible={viewOnly} style={{ marginTop: moderateScale(8) }} />
       <SegTabs tabs={[{ key: 'pending', label: 'Pending' }, { key: 'history', label: 'History' }]} active={tab} onChange={(t) => { setTab(t); setType(ALL); setStatus(ALL); }} />
       <FilterBar filters={[
         tab === 'history' ? { key: 'month', kind: 'month', value: month, options: monthFilterOptions(), onChange: setMonth } : null,

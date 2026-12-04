@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-  View, StyleSheet, TouchableOpacity, Modal, ActivityIndicator, Pressable, Linking, Platform, Keyboard,
+  View, StyleSheet, TouchableOpacity, Modal, ActivityIndicator, Pressable, Platform, Keyboard,
 } from 'react-native';
-import { Text, TextInput } from './AppText';
+import { Text, TextInput, badgeBg, iconColor, tintBg, tintBorder } from './AppText';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import KeyboardDoneBar, { doneBarId } from './KeyboardDoneBar';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -13,6 +13,8 @@ import KeyboardSafeView from './KeyboardSafeView';
 import ScrollView from './KeyboardAwareScrollView'; // scrolls the focused field above the keyboard
 import { usePopupSpace } from './popupSpace';
 import { getLoggedUser } from '../services/LocalDB';
+import { getActivePeriod, cycleMonthOf, currentPeriodMonth, monthAllowed } from '../services/WorkPeriod';
+import { useAttachmentOpener } from './ImagePreview';
 
 // Building blocks of the screens that mirror the web employee login (Leave / Expense / Advance & Loan approvals,
 // Advance & Loan requests): same fields, labels and statuses as the web, laid out for a phone.
@@ -52,7 +54,11 @@ export const fmtPercent = (v) => `${Number(v || 0).toLocaleString('en-IN', { max
 // The signed-in employee's emp_pkey (the empFkey the web's role checks compare against)
 export const resolveEmpId = async (user) => Number(user?.emp_pkey) || Number((await getLoggedUser().catch(() => null))?.emp_pkey) || 0;
 
+// This month: the attendance-cycle month holding today (or the last worked one) once the employee's work period is
+// known (services/WorkPeriod.js), else the calendar month
 export const currentMonth = () => {
+  const p = currentPeriodMonth(getActivePeriod());
+  if (p) return p;
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
@@ -89,10 +95,11 @@ export const SegTabs = ({ tabs, active, onChange }) => {
 };
 
 export const StatusChip = ({ status, colors = {}, labels = {} }) => {
+  const theme = useTheme();
   const c = colors[status] || { bg: '#F3F4F6', color: '#374151' };
   return (
-    <View style={[s.chip, { backgroundColor: c.bg }]}>
-      <Text style={[s.chipText, { color: c.color }]} numberOfLines={1}>{labels[status] || status}</Text>
+    <View style={[s.chip, { backgroundColor: tintBg(c.color, theme, c.bg) }]}>
+      <Text onTint style={[s.chipText, { color: c.color }]} numberOfLines={1}>{labels[status] || status}</Text>
     </View>
   );
 };
@@ -120,12 +127,25 @@ export const InfoRows = ({ rows }) => {
   );
 };
 
-export const FileLink = ({ url, label }) => (
-  <TouchableOpacity onPress={() => url && Linking.openURL(url)} style={s.fileLink} disabled={!url}>
-    <Paperclip color={BRAND} size={14} />
-    <Text style={s.fileLinkText} numberOfLines={1}>{label}</Text>
-  </TouchableOpacity>
-);
+// A photo opens in the app, anything else outside it (components/ImagePreview.js). The viewer is rendered here,
+// next to the link, so it shows on top of the sheet the link sits in.
+// download: for a website upload, which needs the login token (see useAttachmentOpener). It could not open: a short
+// red line under the link (these sheets have no alert box of their own).
+export const FileLink = ({ url, label, download }) => {
+  const theme = useTheme();
+  const [failed, setFailed] = useState(false);
+  const { open, viewer, busy } = useAttachmentOpener(() => setFailed(true));
+  return (
+    <>
+      <TouchableOpacity onPress={() => { setFailed(false); open(url, undefined, download); }} style={s.fileLink} disabled={!url || busy}>
+        {busy ? <ActivityIndicator size="small" color={iconColor(BRAND, theme)} /> : <Paperclip color={iconColor(BRAND, theme)} size={14} />}
+        <Text style={s.fileLinkText} numberOfLines={1}>{label}</Text>
+      </TouchableOpacity>
+      {failed && <Text style={s.fileLinkError}>Could not open the attachment. Please try again.</Text>}
+      {viewer}
+    </>
+  );
+};
 
 /**
  * A button in the app's style. tone: primary | authorize | approve | reject. soft = the tinted look of the
@@ -140,11 +160,11 @@ export const ActionButton = ({ label, tone = 'primary', soft, outline, onPress, 
   const look = outline
     ? { box: { backgroundColor: 'transparent', borderWidth: 1, borderColor: theme.isDark ? theme.border : '#E5E7EB' }, text: theme.text }
     : soft
-      ? { box: { backgroundColor: t.bg, borderColor: t.border, borderWidth: 1 }, text: t.text }
+      ? { box: { backgroundColor: badgeBg(t.text, t.bg, theme), borderColor: tintBorder(t.text, theme, t.border), borderWidth: 1 }, text: t.text }
       : { box: { backgroundColor: t.solid }, text: '#FFF' };
   return (
     <TouchableOpacity disabled={disabled} onPress={onPress} style={[s.btn, look.box, disabled && { opacity: 0.5 }]}>
-      <Text style={[s.btnText, { color: look.text }]} numberOfLines={1}>{label}</Text>
+      <Text onPurple style={[s.btnText, { color: look.text }]} numberOfLines={1}>{label}</Text>
     </TouchableOpacity>
   );
 };
@@ -284,9 +304,12 @@ export const MonthSelect = ({ value, onChange }) => {
   const [open, setOpen] = useState(false);
   const now = new Date();
   const months = [];
+  // 12 months back to 24 ahead, but only from the joining month to the last working month (services/WorkPeriod.js)
+  const period = getActivePeriod();
   for (let i = -12; i <= 24; i++) {
     const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
-    months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    const m = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (monthAllowed(m, period)) months.push(m);
   }
   return (
     <>
@@ -301,7 +324,7 @@ export const MonthSelect = ({ value, onChange }) => {
               {months.map((m) => (
                 <TouchableOpacity key={m} style={s.monthItem} onPress={() => { onChange(m); setOpen(false); }}>
                   <Text style={{ color: m === value ? ACCENT : theme.text, fontWeight: m === value ? '800' : '500', fontSize: moderateScale(14) }}>{fmtMonth(m)}</Text>
-                  {m === value && <Check color={ACCENT} size={16} />}
+                  {m === value && <Check color={iconColor(ACCENT, theme)} size={16} />}
                 </TouchableOpacity>
               ))}
             </ScrollView>
@@ -363,7 +386,7 @@ export const Select = ({ value, options, onChange, placeholder = '[--Select--]' 
               {options.map((o) => (
                 <TouchableOpacity key={o.value} style={s.monthItem} onPress={() => { onChange(o.value); setOpen(false); }}>
                   <Text style={{ color: o.value === value ? ACCENT : theme.text, fontWeight: o.value === value ? '800' : '500', fontSize: moderateScale(14), flex: 1 }}>{o.label}</Text>
-                  {o.value === value && <Check color={ACCENT} size={16} />}
+                  {o.value === value && <Check color={iconColor(ACCENT, theme)} size={16} />}
                 </TouchableOpacity>
               ))}
               {options.length === 0 && <Text style={{ color: theme.textMuted, padding: 18 }}>No options</Text>}
@@ -378,8 +401,11 @@ export const Select = ({ value, options, onChange, placeholder = '[--Select--]' 
 // ── List filters (month / type / status), the pill look of the existing approval screens' month picker ──────────
 export const ALL = 'all';
 
-// "All months" + the current month and the 23 before it, newest first
+// "All months" + the employee's months, newest first: the attendance-cycle months from joining to the last working
+// date (services/WorkPeriod.js); before that is known, the current calendar month and the 23 before it
 export const monthFilterOptions = () => {
+  const period = getActivePeriod();
+  if (period?.months?.length) return [{ value: ALL, label: 'All months' }, ...period.months.map((m) => ({ value: m.month, label: fmtMonth(m.month) }))];
   const now = new Date();
   const out = [{ value: ALL, label: 'All months' }];
   for (let i = 0; i < 24; i++) {
@@ -396,15 +422,22 @@ export const valueFilterOptions = (allLabel, values, labels = {}) => [
   ...[...new Set(values.filter(Boolean).map(String))].sort().map((v) => ({ value: v, label: labels[v] || v })),
 ];
 
-// 'YYYY-MM' of a date from the API ('2026-11-07', '2026-11-07 10:00:00', ISO in UTC → India date)
+// 'YYYY-MM' of a date from the API ('2026-11-07', '2026-11-07 10:00:00', ISO in UTC → India date): its
+// attendance-cycle month when the employee's work period is known (26 Nov on a 26th-25th cycle → '2026-12'), else
+// the calendar month. A value that is already a month ('2026-11', an advance's affected month) stays as it is.
 export const monthOf = (d) => {
   if (!d) return '';
   const s = String(d);
-  if (/^\d{4}-\d{2}/.test(s) && !s.endsWith('Z')) return s.slice(0, 7);
-  const dt = new Date(s);
-  if (isNaN(dt.getTime())) return '';
-  const ist = new Date(dt.getTime() + 5.5 * 3600 * 1000);
-  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}`;
+  if (/^\d{4}-\d{2}$/.test(s)) return s;
+  let day;
+  if (/^\d{4}-\d{2}-\d{2}/.test(s) && !s.endsWith('Z')) day = s.slice(0, 10);
+  else {
+    const dt = new Date(s);
+    if (isNaN(dt.getTime())) return '';
+    const ist = new Date(dt.getTime() + 5.5 * 3600 * 1000);
+    day = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
+  }
+  return cycleMonthOf(day, getActivePeriod()) || day.slice(0, 7);
 };
 // A from–to range touches the month (a leave from 30 Oct to 2 Nov is in both)
 export const rangeInMonth = (from, to, month) => {
@@ -437,7 +470,7 @@ const FilterPill = ({ icon: Icon, value, options, onChange }) => {
               {options.map((o) => (
                 <TouchableOpacity key={o.value} style={s.monthItem} onPress={() => { onChange(o.value); setOpen(false); }}>
                   <Text style={{ color: o.value === value ? ACCENT : theme.text, fontWeight: o.value === value ? '800' : '500', fontSize: moderateScale(14), flex: 1 }}>{o.label}</Text>
-                  {o.value === value && <Check color={ACCENT} size={16} />}
+                  {o.value === value && <Check color={iconColor(ACCENT, theme)} size={16} />}
                 </TouchableOpacity>
               ))}
             </ScrollView>
@@ -498,7 +531,10 @@ export const PersonPicker = ({ label, options, value, onChange, hint }) => {
   );
 };
 
-export const Loading = () => <ActivityIndicator style={{ marginTop: moderateScale(40) }} color={BRAND} />;
+export const Loading = () => {
+  const theme = useTheme();
+  return <ActivityIndicator style={{ marginTop: moderateScale(40) }} color={iconColor(BRAND, theme)} />;
+};
 
 const s = StyleSheet.create({
   container: { flex: 1 },
@@ -518,6 +554,7 @@ const s = StyleSheet.create({
   infoValue: { flex: 1, fontSize: moderateScale(12.5), fontWeight: '600' },
   fileLink: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 2 },
   fileLinkText: { color: BRAND, fontWeight: '700', fontSize: moderateScale(12.5), flexShrink: 1 },
+  fileLinkError: { color: '#DC2626', fontSize: moderateScale(11.5), marginTop: 4 },
   btn: { flex: 1, borderRadius: moderateScale(12), paddingVertical: moderateScale(12), alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   btnText: { fontSize: moderateScale(14), fontWeight: '800' },
   empty: { alignItems: 'center', paddingVertical: moderateScale(50), paddingHorizontal: moderateScale(24) },
