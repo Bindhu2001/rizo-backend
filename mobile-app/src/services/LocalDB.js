@@ -6,6 +6,7 @@
  */
 
 import * as SQLite from 'expo-sqlite';
+import { clearTermsAcceptance } from './TermsConsent';
 
 let db = null;
 let initPromise = null;
@@ -341,6 +342,8 @@ export const getLocalUser = async (user_id, password) => {
 export const clearUserSession = async () => {
   const database = await initDB();
   await database.runAsync(`DELETE FROM user_profile`);
+  // The Terms & Privacy version agreed on this phone: the next sign-in asks the server again
+  await clearTermsAcceptance();
 };
 
 export const getLoggedUser = async () => {

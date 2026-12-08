@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_ENDPOINTS } from '../constants/Config';
 import { PlanAccessApi } from './RevampApi';
 import { rizoNewFor } from './CompanyFeatures';
+import { onTermsVersion } from './TermsConsent';
 
 // The Requests / Approvals menus, from newapp/allocate_menus `menus` — the same on both servers (OVH legacy menus,
 // DigitalOcean rizo-revamp menus), one state per menu key:
@@ -56,7 +57,11 @@ export const loadMenuAccess = async (userId) => {
   const before = current.userId === userId ? current.menus : null;
   let menus = before ? { ...before } : null;
   const res = menusRes.status === 'fulfilled' ? menusRes.value : null;
-  if (res?.data && (res.data.success == 1 || res.data.success === true)) menus = { ...menusOf(res.data), __plan: before?.__plan };
+  if (res?.data && (res.data.success == 1 || res.data.success === true)) {
+    menus = { ...menusOf(res.data), __plan: before?.__plan };
+    // The Terms & Privacy version to have agreed to rides on this reply (services/TermsConsent.js) — no extra call
+    onTermsVersion(userId, res.data.terms_version).catch(() => {});
+  }
   const plan = planRes.status === 'fulfilled' ? planRes.value : undefined;
   if (plan !== undefined) {
     // On top of known menus: a plan alone would read as "no approval menus" (App.js hides the Approvals tab).

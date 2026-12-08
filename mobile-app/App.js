@@ -41,16 +41,18 @@ import JoiningChecklistScreen from './src/screens/JoiningChecklistScreen';
 import HrFloatingButton from './src/components/HrFloatingButton';
 import { useMenuAccess, planLock, planBlock, menusKnown, currentMenus } from './src/services/MenuAccess';
 import PlanLockScreen from './src/components/PlanLockScreen';
+import TermsScreen from './src/components/TermsScreen';
+import { useTermsDue, termsDueNow } from './src/services/TermsConsent';
 import { useRizoNew } from './src/services/CompanyFeatures';
 
 import OfflineBanner from './src/components/OfflineBanner';
 import { installTapRecorder } from './src/services/TapRecorder';
-import { startAuditTrail, setAuditScreen } from './src/services/AuditTrail';
+import { startAuditTrail, setAuditScreen, auditSignOut } from './src/services/AuditTrail';
 import { tabBarHeight, tabBarBottomPad } from './src/components/tabBarLayout';
 import { MAX_FONT_SCALE } from './src/components/AppText';
 import { SHADOWS, LARGE_SCREEN_BREAKPOINT, LARGE_SCREEN_CAPPED_WIDTH, moderateScale } from './src/components/Theme';
 import { ThemeProvider, useTheme } from './src/components/ThemeContext';
-import { initDB, getLoggedUser } from './src/services/LocalDB';
+import { initDB, getLoggedUser, clearUserSession } from './src/services/LocalDB';
 import * as SQLite from 'expo-sqlite';
 import NotificationManager from './src/services/NotificationManager';
 import * as Notifications from 'expo-notifications';
@@ -88,10 +90,23 @@ function TabNavigator({ route, navigation }) {
   const menus = useMenuAccess(userId);
   const rizoNew = useRizoNew(userId);
   const hideApprovals = rizoNew && menusKnown(menus) && APPROVAL_KEYS.every((k) => menus[k] !== 'Y');
+  const termsDue = useTermsDue(userId);
 
   // No active plan for the company (none, or ended after grace): the whole app is one lock screen
   const lock = rizoNew ? planLock(menus) : null;
   if (lock) return <PlanLockScreen lock={lock} user={route.params?.user} navigation={navigation} />;
+
+  // A Terms & Privacy version this employee hasn't agreed to yet (every company, services/TermsConsent.js)
+  if (termsDue) {
+    // Disagree = the usual sign-out (as Profile > Sign Out)
+    const signOut = async () => {
+      await auditSignOut();
+      await NotificationManager.unregisterToken(userId);
+      await clearUserSession();
+      navigation.replace('Login');
+    };
+    return <TermsScreen user={route.params?.user} onSignOut={signOut} />;
+  }
 
   return (
     <Tab.Navigator
@@ -192,6 +207,8 @@ function AppContent() {
       const signedIn = await getLoggedUser().catch(() => null);
       const menus = signedIn?.user_id ? currentMenus(signedIn.user_id) : null;
       if (planLock(menus)) return;
+      // The Terms & Privacy agree screen is up: nothing opens behind it
+      if (termsDueNow(signedIn?.user_id)) return;
       // A screen the plan locks doesn't open from its notification
       const locked = (key) => planBlock(menus, key) === 'plan';
       if (type === 'SHORT_HOURS' && locked('requests.regularization')) return;

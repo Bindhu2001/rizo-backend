@@ -42,6 +42,9 @@ export const API_ENDPOINTS = {
   UNREGISTER_PUSH_TOKEN: `${NEWAPP_URL}/unregister_push_token`,
   CHECK_ROLES: `${NEWAPP_URL}/check_hierarchy_role`,
   ALLOCATE_MENUS: `${NEWAPP_URL}/allocate_menus`,
+  // Terms & Privacy agree screen (services/TermsConsent.js), every company
+  TERMS_CHECK: `${NEWAPP_URL}/terms_check`,
+  TERMS_ACCEPT: `${NEWAPP_URL}/terms_accept`,
   REGULARISATION_HIERARCHY: `${NEWAPP_URL}/regularisation_hierarchy_list`,
   REGULARISATION_APPROVAL_ACTION: `${NEWAPP_URL}/regularisation_approval`,
   REGULARISATION_APPROVED_LIST: `${NEWAPP_URL}/regularisation_approved_list`,
