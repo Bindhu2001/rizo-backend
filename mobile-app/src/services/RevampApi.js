@@ -96,6 +96,12 @@ export const PushTokenApi = {
   remove: (pushToken) => request('delete', '/push-token', { push_token: pushToken }),
 };
 
+// Shift punch reminders sent by the server (rizo-revamp lib/shiftReminders.ts, services/ShiftReminders.js):
+// { push_token, platform, reminders: [{ shift_date, kind, fire_at, title, body }] } → { ready }
+export const ShiftRemindersApi = {
+  save: (body) => request('post', '/shift-reminders', body, REVAMP_API_URL, 10000),
+};
+
 export const HrQueriesApi = {
   list: () => request('get', '/hr-queries'),
   create: (body) => request('post', '/hr-queries', body),

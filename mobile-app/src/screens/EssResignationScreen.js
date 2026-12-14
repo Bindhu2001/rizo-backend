@@ -16,6 +16,7 @@ import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 // Requests › Resignation, the web employee login's ESS My Requests › Resignation (/api/ess/resignation): apply,
 // track the request, withdraw it until it is Completed. The same fields and checks; an admin-started
 // separation shows the web's "contact Admin" note and can't be withdrawn.
+// No Authorize By (2026-12-14): the request goes straight to HR, as on the web.
 
 // The web's request badge colours
 const STATUS_COLOR = {
@@ -27,7 +28,7 @@ const STATUS_COLOR = {
   Rejected: { bg: '#FEF2F2', color: '#DC2626' },
 };
 
-const EMPTY = { reason: '', reason_desc: '', last_workingday: '', authorised_to: '', contact_no: '', comments_to_manager: '' };
+const EMPTY = { reason: '', reason_desc: '', last_workingday: '', contact_no: '', comments_to_manager: '' };
 
 // Today in India (the server checks the date in IST) and one year on — the Last Working Date range
 const istToday = () => {
@@ -73,8 +74,7 @@ const EssResignationScreen = ({ navigation, route }) => {
 
   const openNew = () => {
     if (blockViewOnly()) return;
-    const authorizers = data?.authorizers || [];
-    setForm({ ...EMPTY, authorised_to: authorizers.length === 1 ? String(authorizers[0].empFkey) : '' });
+    setForm(EMPTY);
     setError(null);
     setShowAdd(true);
   };
@@ -85,7 +85,7 @@ const EssResignationScreen = ({ navigation, route }) => {
   const submit = async () => {
     setSaving(true);
     try {
-      await ResignationApi.apply({ ...form, authorised_to: Number(form.authorised_to) });
+      await ResignationApi.apply(form);
       setShowAdd(false);
       // After the sheet has slid away — iPhone can't open the alert while the sheet is still closing
       setTimeout(() => setAlertCfg({ type: 'success', title: 'Submitted', message: 'Resignation request submitted successfully.' }), 450);
@@ -106,7 +106,6 @@ const EssResignationScreen = ({ navigation, route }) => {
       : !form.last_workingday ? 'Please choose the last working date.'
       : form.last_workingday < isoOf(minDate) ? 'Last working date cannot be before today.'
       : form.last_workingday > isoOf(maxDate) ? 'Last working date must be within one year from today.'
-      : !form.authorised_to ? 'Please select Authorize By.'
       : !form.contact_no.trim() ? 'Please enter a contact number.'
       : !/^\d{10,15}$/.test(form.contact_no) ? 'Contact number must be 10 to 15 digits.'
       : !form.comments_to_manager.trim() ? 'Please enter comments to manager.'
@@ -176,7 +175,6 @@ const EssResignationScreen = ({ navigation, route }) => {
                 ['Reason for Resignation', r.Reason],
                 ['Last Working Date', fmtDate(r.Last_workingday)],
                 ['Approved Last Working Date', fmtDate(r.last_approved_working_date)],
-                ['Authorize By', r.authorised_name || '—'],
                 ['Contact Number', r.contact_no || '—'],
                 r.Reason_Desc ? ['Reason Description', r.Reason_Desc] : null,
                 r.Comments_to_manager ? ['Comments To Manager', r.Comments_to_manager] : null,
@@ -205,8 +203,6 @@ const EssResignationScreen = ({ navigation, route }) => {
         <FieldLabel>Reason Description *</FieldLabel>
         <Input multiline maxLength={600} placeholder="Reason Descriptions...." value={form.reason_desc} onChangeText={(v) => update({ reason_desc: v })} />
         <Text style={[s.count, { color: theme.textMuted }]}>{form.reason_desc.length} / 600</Text>
-        <FieldLabel>Authorize By *</FieldLabel>
-        <Select value={form.authorised_to} onChange={(v) => update({ authorised_to: v })} options={(data?.authorizers || []).map((p) => ({ value: String(p.empFkey), label: p.name }))} />
         <FieldLabel>Contact Number *</FieldLabel>
         <Input keyboardType="number-pad" maxLength={15} placeholder="Contact Number" value={form.contact_no} onChangeText={(v) => update({ contact_no: v.replace(/\D/g, '').slice(0, 15) })} />
         <FieldLabel>Comments To Manager *</FieldLabel>

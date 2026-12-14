@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, ActivityIndicator, Modal, Image, ScrollView, RefreshControl } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, ActivityIndicator, Modal, Image, ScrollView, RefreshControl, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Package, FilePen, FileText, FileImage, File as FileIcon, Eye, Download, X,
@@ -309,19 +309,27 @@ const AssetsDocuments = ({ kind }) => {
   );
 };
 
-// An image document, full screen on black, with share / save
-const ImageViewer = ({ image, onClose, onShare }) => (
-  <Modal visible={!!image} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-    <SafeAreaView style={st.imageWrap} edges={['top', 'bottom']}>
-      <View style={st.imageHead}>
-        <TouchableOpacity onPress={onClose} style={st.imageBtn} accessibilityLabel="Close"><X color="#FFF" size={22} /></TouchableOpacity>
-        <Text style={st.imageTitle} numberOfLines={1}>{image?.title}</Text>
-        <TouchableOpacity onPress={onShare} style={st.imageBtn} accessibilityLabel="Download"><Download color="#FFF" size={20} /></TouchableOpacity>
-      </View>
-      {image ? <Image source={{ uri: image.uri }} style={{ flex: 1 }} resizeMode="contain" /> : null}
-    </SafeAreaView>
-  </Modal>
-);
+// An image document, full screen on black, with share / save.
+// iOS: inside a Modal the SafeAreaView reads a 0 top inset (title on the clock row, close button under the status bar
+// and not tappable), so the gaps come from the app-level insets instead, as in components/ImagePreview.js. Android unchanged.
+const ImageViewer = ({ image, onClose, onShare }) => {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={!!image} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <SafeAreaView
+        style={[st.imageWrap, Platform.OS === 'ios' && { paddingTop: insets.top, paddingBottom: insets.bottom }]}
+        edges={Platform.OS === 'ios' ? [] : ['top', 'bottom']}
+      >
+        <View style={st.imageHead}>
+          <TouchableOpacity onPress={onClose} style={st.imageBtn} accessibilityLabel="Close"><X color="#FFF" size={22} /></TouchableOpacity>
+          <Text style={st.imageTitle} numberOfLines={1}>{image?.title}</Text>
+          <TouchableOpacity onPress={onShare} style={st.imageBtn} accessibilityLabel="Download"><Download color="#FFF" size={20} /></TouchableOpacity>
+        </View>
+        {image ? <Image source={{ uri: image.uri }} style={{ flex: 1 }} resizeMode="contain" /> : null}
+      </SafeAreaView>
+    </Modal>
+  );
+};
 
 // An asset's details (the web's Asset Details popup), as a bottom sheet: each detail's label above its value so
 // long values (specifications, remarks) wrap neatly. Centred at the app's tablet width on a large screen.

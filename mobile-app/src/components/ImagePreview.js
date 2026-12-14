@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, Image, Modal, TouchableOpacity, ActivityIndicator, StyleSheet, Linking } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Image, Modal, TouchableOpacity, ActivityIndicator, StyleSheet, Linking, Platform } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Sharing from 'expo-sharing';
 import { X } from 'lucide-react-native';
 import { Text } from './AppText';
@@ -16,14 +16,21 @@ export const isImageName = (nameOrUrl) =>
 // preview: { uri, title } or null. onError: the picture could not be loaded.
 export const ImagePreviewModal = ({ preview, onClose, onError }) => {
   const [loading, setLoading] = useState(true);
+  const insets = useSafeAreaInsets();
   useEffect(() => { if (preview) setLoading(true); }, [preview?.uri]);
   return (
     <Modal visible={!!preview} transparent={false} statusBarTranslucent animationType="fade" onRequestClose={onClose}>
-      <SafeAreaView style={s.wrap} edges={['top', 'bottom']}>
+      {/* iOS: inside a Modal the SafeAreaView reads a 0 top inset, so the file name sat on the clock/battery row and the
+          close button under the status bar could not be tapped (user 2026-12-14). Take the gaps from the app-level insets
+          instead, as the Visits screens do. Android unchanged. */}
+      <SafeAreaView
+        style={[s.wrap, Platform.OS === 'ios' && { paddingTop: insets.top, paddingBottom: insets.bottom }]}
+        edges={Platform.OS === 'ios' ? [] : ['top', 'bottom']}
+      >
         <View style={s.head}>
           <Text style={s.title} numberOfLines={1}>{preview?.title || ''}</Text>
-          <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel="Close">
-            <X color="#FFF" size={24} />
+          <TouchableOpacity onPress={onClose} style={s.close} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityLabel="Close">
+            <X color="#FFF" size={22} />
           </TouchableOpacity>
         </View>
         {!!preview && (
@@ -96,6 +103,7 @@ const s = StyleSheet.create({
   wrap: { flex: 1, backgroundColor: '#000' },
   head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: moderateScale(12), paddingVertical: moderateScale(10), gap: moderateScale(10) },
   title: { flex: 1, color: '#FFF', fontSize: moderateScale(15), fontWeight: '700' },
+  close: { width: moderateScale(40), height: moderateScale(40), borderRadius: moderateScale(20), backgroundColor: 'rgba(255,255,255,0.18)', justifyContent: 'center', alignItems: 'center' },
   body: { flex: 1, justifyContent: 'center' },
   image: { flex: 1, width: '100%' },
 });

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Modal } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Modal, Platform } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ShieldCheck, Square, SquareCheckBig, X } from 'lucide-react-native';
 import { Text, tintBg } from './AppText';
 import CustomAlert from './CustomAlert';
@@ -17,6 +17,7 @@ import { fetchTermsDocument, acceptTerms, dismissTermsForNow } from '../services
 
 const TermsScreen = ({ user, onSignOut }) => {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const userId = user?.user_id;
   const [doc, setDoc] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -137,7 +138,12 @@ const TermsScreen = ({ user, onSignOut }) => {
       </ScrollView>
 
       <Modal visible={!!full} animationType="slide" onRequestClose={() => setFull(null)}>
-        <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right', 'bottom']}>
+        {/* iOS: inside a sliding Modal the SafeAreaView reads a 0 top inset (title on the clock row, close button under
+            the status bar), so the top/bottom gaps come from the app-level insets, as on the Visits screens. */}
+        <SafeAreaView
+          style={[s.container, { backgroundColor: theme.bg }, Platform.OS === 'ios' && { paddingTop: insets.top, paddingBottom: insets.bottom }]}
+          edges={Platform.OS === 'ios' ? ['left', 'right'] : ['top', 'left', 'right', 'bottom']}
+        >
           <View style={[s.fullHeader, { borderBottomColor: theme.border }]}>
             <Text style={[s.fullTitle, { color: theme.text }]}>{fullTitle}</Text>
             <TouchableOpacity onPress={() => setFull(null)} accessibilityLabel="Close" hitSlop={12}>

@@ -1,20 +1,35 @@
 import axios from 'axios';
 import * as Notifications from 'expo-notifications';
 import * as Network from 'expo-network';
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { format } from 'date-fns';
 import { API_ENDPOINTS } from '../constants/Config';
 import { getPunchesBetween } from './LocalDB';
 import { assignShiftDates } from './ShiftDate';
 import { fetchServerDay, getCachedServerPunches, mergePunches } from './AllPunches';
+import { ShiftRemindersApi } from './RevampApi';
+import { rizoNewFor } from './CompanyFeatures';
 
-// Shift punch reminders (10 min before/after shift start and end) and the
-// short-hours alert, all scheduled on the phone so they fire with the app closed.
+// Shift punch reminders (10 min before/after shift start and end) and the short-hours alert.
 // Schedule comes from the shift_schedule API, cached for offline use.
+//
+// Punch reminders, Rizo-new companies (2026-12-14): the SERVER sends them (rizo-revamp lib/shiftReminders.ts). The
+// phone works out the times and sends its plan; when each one is due the server checks that day's punches from every
+// source and pushes it only if it still applies — so a biometric / web punch answers it even with the app closed
+// (on the phone, only a wake-up push could cancel one, and a closed app or a device punch that never woke it
+// left "Not checked in yet" showing after a punch). The phone schedules them itself only when the server can't
+// (other companies, no push token, server not set up) — as before. The short-hours alert stays on the phone.
 
 export const REMINDERS_ENABLED_KEY = 'punch_reminders_enabled';
 const SCHEDULE_CACHE_KEY = (userId) => `shift_schedule_${userId}`;
 const SHORT_STATE_KEY = (userId) => `shift_short_state_${userId}`;
+// When the server last took this user's plan and said it sends the reminders (ms). A plan that can't be sent
+// (offline, server busy) leaves the server's last one in place: trusted for SERVER_PLAN_TRUST_MS, so the phone
+// doesn't add its own copies next to the server's pushes.
+const SERVER_PLAN_KEY = (userId) => `shift_server_plan_${userId}`;
+const SERVER_PLAN_TRUST_MS = 24 * 60 * 60 * 1000;
 // edited by Bindhu 28-11-2026: was 3 hours — a shift exception / leave / roster change made after the last fetch kept
 // the old reminders for up to 3 h. 15 min matches the background task's interval; app open asks at once (forceFetch).
 const SCHEDULE_MAX_AGE_MS = 15 * 60 * 1000;
@@ -40,10 +55,50 @@ export const isRemindersEnabled = async () => {
   try { return (await AsyncStorage.getItem(REMINDERS_ENABLED_KEY)) !== 'false'; } catch (_) { return true; }
 };
 
+// This phone's Expo push token, asked once per app run (it doesn't change while the app runs)
+let phoneTokenJob = null;
+const phonePushToken = () => {
+  if (!phoneTokenJob) {
+    const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+    phoneTokenJob = Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)
+      .then((t) => t?.data || null)
+      .catch(() => { phoneTokenJob = null; return null; });
+  }
+  return phoneTokenJob;
+};
+
+/**
+ * Sends the punch-reminder plan ([{ date, kind, at, title, body }]; [] = none) to rizo-revamp, which replaces the
+ * user's earlier one. true = the server sends these reminders to this phone, so the phone schedules none itself.
+ */
+const sendServerPlan = async (userId, plan) => {
+  try {
+    if (!(await rizoNewFor(userId))) return false;
+    const pushToken = await phonePushToken();
+    if (!pushToken) return false;
+    const res = await ShiftRemindersApi.save({
+      push_token: pushToken,
+      platform: Platform.OS,
+      reminders: plan.map((p) => ({ shift_date: p.date, kind: p.kind, fire_at: new Date(p.at).toISOString(), title: p.title, body: p.body })),
+    });
+    const ready = !!res?.ready;
+    if (ready) await AsyncStorage.setItem(SERVER_PLAN_KEY(userId), String(Date.now())).catch(() => {});
+    else await AsyncStorage.removeItem(SERVER_PLAN_KEY(userId)).catch(() => {});
+    return ready;
+  } catch (_) {
+    const at = Number(await AsyncStorage.getItem(SERVER_PLAN_KEY(userId)).catch(() => null)) || 0;
+    return Date.now() - at < SERVER_PLAN_TRUST_MS;
+  }
+};
+
 export const setRemindersEnabled = async (enabled, userId) => {
   try { await AsyncStorage.setItem(REMINDERS_ENABLED_KEY, enabled ? 'true' : 'false'); } catch (_) {}
   if (enabled) await refreshShiftReminders(userId, { forceFetch: true });
-  else await clearShiftReminders();
+  else {
+    await clearShiftReminders();
+    // The server's copies stop too
+    if (userId) await sendServerPlan(userId, []);
+  }
 };
 
 const fetchSchedule = async (userId) => {
@@ -191,7 +246,7 @@ export const clearShiftReminders = async () => {
 export const refreshShiftReminders = async (userId, { forceFetch = false } = {}) => {
   if (!userId) return;
   try {
-    if (!(await isRemindersEnabled())) { await clearShiftReminders(); return; }
+    if (!(await isRemindersEnabled())) { await clearShiftReminders(); await sendServerPlan(userId, []); return; }
 
     const days = await loadSchedule(userId, forceFetch);
     const now = Date.now();
@@ -227,6 +282,10 @@ export const refreshShiftReminders = async (userId, { forceFetch = false } = {})
     }
     // end
 
+    // The punch reminders still to come: { date, kind, at, title, body, onPhone }. onPhone: the phone would schedule
+    // it itself (it knows enough from the punches it has); the server gets every one and checks the punches when due.
+    const plan = [];
+
     for (const { row, w } of windows) {
       const startMs = w.start.getTime();
       const endMs = w.end.getTime();
@@ -237,19 +296,19 @@ export const refreshShiftReminders = async (userId, { forceFetch = false } = {})
       const checkedOut = checkedIn && last?.type === 'OUT';
       const startLabel = fmtTime(w.start);
       const endLabel = fmtTime(w.end);
-      const id = (kind) => `${REMINDER_PREFIX}${row.date}-${kind}`;
+      const add = (kind, at, title, body, onPhone) => {
+        if (at > now) plan.push({ date: row.date, kind, at, title, body, onPhone });
+      };
 
       if (!checkedIn) {
-        const before = startMs - REMINDER_OFFSET_MS;
-        const after = startMs + REMINDER_OFFSET_MS;
-        if (before > now) await schedule(id('start-before'), '⏰ Shift starts soon', `Your shift starts at ${startLabel}. Don't forget to check in.`, new Date(before), { type: 'SHIFT_REMINDER' });
-        if (after > now) await schedule(id('start-after'), '🔔 Not checked in yet', `Your shift started at ${startLabel}. Please check in now.`, new Date(after), { type: 'SHIFT_REMINDER' });
-      } else if (!checkedOut) {
-        // Check-out reminders only once checked in — no "check out" nudge on a day never started
-        const before = endMs - REMINDER_OFFSET_MS;
-        const after = endMs + REMINDER_OFFSET_MS;
-        if (before > now) await schedule(id('end-before'), '🕔 Shift ends soon', `Your shift ends at ${endLabel}. Don't forget to check out.`, new Date(before), { type: 'SHIFT_REMINDER' });
-        if (after > now) await schedule(id('end-after'), '🚪 Not checked out yet', `Your shift ended at ${endLabel}. Please check out now.`, new Date(after), { type: 'SHIFT_REMINDER' });
+        add('start-before', startMs - REMINDER_OFFSET_MS, '⏰ Shift starts soon', `Your shift starts at ${startLabel}. Don't forget to check in.`, true);
+        add('start-after', startMs + REMINDER_OFFSET_MS, '🔔 Not checked in yet', `Your shift started at ${startLabel}. Please check in now.`, true);
+      }
+      if (!checkedOut) {
+        // Check-out reminders only once checked in — no "check out" nudge on a day never started. The phone may not
+        // know of a biometric check-in yet: the server (which checks the punches when each is due) gets them anyway.
+        add('end-before', endMs - REMINDER_OFFSET_MS, '🕔 Shift ends soon', `Your shift ends at ${endLabel}. Don't forget to check out.`, checkedIn);
+        add('end-after', endMs + REMINDER_OFFSET_MS, '🚪 Not checked out yet', `Your shift ended at ${endLabel}. Please check out now.`, checkedIn);
       }
 
       // Short hours: minutes worked (the server's rule, see workedMinutes) below the day's Full Day minutes. Not while
@@ -283,6 +342,13 @@ export const refreshShiftReminders = async (userId, { forceFetch = false } = {})
     }
 
     try { await AsyncStorage.setItem(SHORT_STATE_KEY(userId), JSON.stringify(nextShortState)); } catch (_) {}
+
+    // The server sends them (Rizo-new companies); otherwise the phone schedules the ones it knows apply, as before
+    if (!(await sendServerPlan(userId, plan))) {
+      for (const p of plan) {
+        if (p.onPhone) await schedule(`${REMINDER_PREFIX}${p.date}-${p.kind}`, p.title, p.body, new Date(p.at), { type: 'SHIFT_REMINDER' });
+      }
+    }
   } catch (e) {
     console.log('[ShiftReminders] refresh failed', e?.message);
   }
