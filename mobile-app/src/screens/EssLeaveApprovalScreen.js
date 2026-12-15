@@ -168,6 +168,13 @@ const EssLeaveApprovalScreen = ({ navigation, route }) => {
             <Text onTint style={s.lockNoteText}>Leave cannot be cancelled, Attendance Verified for this Month</Text>
           </View>
         )}
+        {/* History: View opens the leave's details with its documents (no buttons there to open them otherwise;
+            edited by Bindhu 15-12-2026) */}
+        {tab === 'history' && (
+          <View style={s.actions}>
+            <ActionButton label="View" outline onPress={() => setSheet({ row, action: null })} />
+          </View>
+        )}
         {tab === 'pending' && state.kind === 'pending' && !viewOnly && !(state.cancellation && row.isAttendanceVerified) && (
           <View style={s.actions}>
             {state.cancellation ? (
@@ -210,12 +217,13 @@ const EssLeaveApprovalScreen = ({ navigation, route }) => {
       )}
       <ActionSheet
         visible={!!sheet}
-        title={isCancellation ? (act === 'cancellation/approve' ? 'Confirm Leave Cancellation' : 'Reject Leave Cancellation') : `${LABELS[act] || ''} Leave Request`}
+        title={isCancellation ? (act === 'cancellation/approve' ? 'Confirm Leave Cancellation' : 'Reject Leave Cancellation') : act ? `${LABELS[act] || ''} Leave Request` : 'Leave Request'}
         subtitle={sheet ? `${sheet.row.first_name} ${sheet.row.last_name || ''} · ${sheet.row.leave_type}` : ''}
-        remark={isCancellation ? null : { required: act === 'reject', maxLength: 4000 }}
-        confirmLabel={LABELS[act]}
+        // View (act null): only the details and Close
+        remark={isCancellation || !act ? null : { required: act === 'reject', maxLength: 4000 }}
+        confirmLabel={act ? LABELS[act] : null}
         confirmTone={act === 'cancellation/approve' ? 'approve' : act === 'cancellation/reject' ? 'reject' : act}
-        cancelLabel={isCancellation ? 'Back' : 'Cancel'}
+        cancelLabel={!act ? 'Close' : isCancellation ? 'Back' : 'Cancel'}
         onClose={() => setSheet(null)}
         onConfirm={async (remarks) => {
           await LeaveApprovalsApi.act(sheet.row.LEAVEENTRYID, act, remarks);

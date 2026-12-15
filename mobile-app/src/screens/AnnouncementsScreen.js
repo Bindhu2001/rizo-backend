@@ -12,6 +12,7 @@ import CustomAlert from '../components/CustomAlert';
 import { moderateScale, SHADOWS } from '../components/Theme';
 import { useTheme } from '../components/ThemeContext';
 import { useSwipeBackToMainView } from '../components/useSwipeBack';
+import InnerPages from '../components/InnerPages';
 import { AnnouncementsApi, apiErrorMessage, loadFailureAlertUnlessOffline } from '../services/RevampApi';
 
 // Profile → Announcements: the company announcements addressed to this employee, the same list
@@ -132,9 +133,12 @@ const AnnouncementsScreen = ({ navigation, route }) => {
   };
 
   // An opened announcement is a full page (not a popup): header + back, category and date, title, full text
+  // It slides in from the right like other pages (edited by Bindhu 15-12-2026)
+  const page = (el) => <InnerPages pageKey={open ? `a-${open.announcement_pkey}` : 'list'} depth={open ? 1 : 0}>{el}</InnerPages>;
+
   if (open) {
     const dst = styleOf(open);
-    return (
+    return page(
       <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
         <View style={s.header}>
           <TouchableOpacity onPress={() => setOpen(null)} style={s.backBtn}>
@@ -165,7 +169,7 @@ const AnnouncementsScreen = ({ navigation, route }) => {
     );
   }
 
-  return (
+  return page(
     <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
       <CustomAlert config={alertCfg} onClose={() => setAlertCfg(null)} />
       <View style={s.header}>

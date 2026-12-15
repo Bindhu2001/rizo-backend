@@ -42,6 +42,7 @@ import { syncEmployeeDetails } from '../services/EmployeeSync';
 import { loadMenuAccess, useMenuAccess, menuStatus, planBlock, opens, BLURRED_MESSAGE, BLURRED_NOTE } from '../services/MenuAccess';
 import { useWorkPeriod } from '../services/WorkPeriod';
 import { fetchServerDay, getCachedServerDay, getCachedServerPunches, mergePunches } from '../services/AllPunches';
+import { onServerPunch } from '../services/ServerPunchEvents';
 import { useTheme } from '../components/ThemeContext';
 
 const PLACEHOLDER_AVATAR = require('../../assets/signup/placeholdermen.jpeg');
@@ -54,6 +55,7 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 const API_URL = API_ENDPOINTS.ATTENDANCE;
 // Retry interval while punches or customer visits are waiting to sync
 const PUNCH_SYNC_RETRY_MS = 30000;
+const HOME_RECHECK_MS = 60 * 1000; // Home on screen: the server's punches asked again this often (edited by Bindhu 15-12-2026)
 // Office-check GPS fix reused for the punch if the user confirms within this
 const VERIFIED_LOC_MAX_AGE_MS = 2 * 60 * 1000;
 const SWIPE_TRACK_HEIGHT = moderateScale(68);
@@ -214,6 +216,26 @@ const HomeScreen = ({ navigation, route }) => {
       unsubscribe();
       clearInterval(syncTimer);
     };
+  }, [navigation]);
+
+  // edited by Bindhu 15-12-2026: a punch made somewhere else (web, biometric) while the app is open shows on the
+  // button. Home asks the server again when the website's silent push says there is a new punch, each time Home comes
+  // back on screen, and once a minute while Home is on screen (a push that didn't arrive, or no internet at the moment
+  // the app came back). Not while a punch is being made here: that punch refreshes the button itself.
+  const fetchStatusRef = useRef(null);
+  const punchFlowRef = useRef(false);
+  punchFlowRef.current = punching || showShiftConfirm || showConfirmOut;
+  useEffect(() => {
+    let onScreen = navigation.isFocused ? navigation.isFocused() : true;
+    const recheck = () => {
+      if (!onScreen || AppState.currentState !== 'active' || punchFlowRef.current || !userRef.current) return;
+      fetchStatusRef.current?.();
+    };
+    const stopPush = onServerPunch(recheck);
+    const offFocus = navigation.addListener('focus', () => { onScreen = true; recheck(); });
+    const offBlur = navigation.addListener('blur', () => { onScreen = false; });
+    const timer = setInterval(recheck, HOME_RECHECK_MS);
+    return () => { stopPush(); offFocus(); offBlur(); clearInterval(timer); };
   }, [navigation]);
 
   // Home hidden (another tab or page opened) while the punch dialog is open: close it, so it is never left open
@@ -507,6 +529,7 @@ const HomeScreen = ({ navigation, route }) => {
       serverDone(); // edited by Bindhu 28-11-2026 // end
     }
   };
+  fetchStatusRef.current = fetchStatus; // the re-checks above always run this render's version (edited by Bindhu 15-12-2026)
 
   // edited by Bindhu 28-11-2026: a swipe while the background server check (above) is still running waits for it, so a
   // biometric / web punch the phone didn't know about is counted. At most SWIPE_STATUS_WAIT_MS, run alongside the punch

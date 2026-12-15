@@ -28,6 +28,7 @@ import { API_ENDPOINTS, IMAGE_ROOT } from '../constants/Config';
 import { FilterBar, ALL, valueFilterOptions, monthOf, rangeInMonth, fmtMonth } from '../components/EssUi';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
 import { useSwipeBackToMainView } from '../components/useSwipeBack';
+import InnerPages from '../components/InnerPages';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 import { useWorkPeriod, dateLimits } from '../services/WorkPeriod';
 
@@ -407,8 +408,8 @@ const SelectionModal = ({ visible, options, selectedValue, onClose, onSelect, ti
   const insets = useSafeAreaInsets();
   return (
   <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-    <TouchableOpacity style={[sm.overlay, { backgroundColor: theme.modalOverlay }]} activeOpacity={1} onPress={onClose}>
-      <View style={[sm.sheet, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
+    <TouchableOpacity style={[sm.overlay, { backgroundColor: theme.sheetOverlay }]} activeOpacity={1} onPress={onClose}>
+      <View style={[sm.sheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
         <View style={[sm.handle, { backgroundColor: theme.border }]} />
         {title && <Text style={[sm.title, { color: theme.text }]}>{title}</Text>}
         {/* Scrolls when the list is longer than the sheet (e.g. many Comp Off available dates) */}
@@ -1196,10 +1197,13 @@ const LeaveScreen = ({ navigation, route }) => {
 
   return (
     <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
-      {view === 'DASHBOARD' && DashboardView()}
-      {view === 'APPLY' && ApplyView()}
-      {view === 'HISTORY' && HistoryView()}
-      {view === 'SUCCESS' && SuccessView()}
+      {/* Apply Leave / Leave History / the success page slide in from the right like other pages (edited by Bindhu 15-12-2026) */}
+      <InnerPages pageKey={view} depth={view === 'DASHBOARD' ? 0 : view === 'SUCCESS' ? 2 : 1}>
+        {view === 'DASHBOARD' && DashboardView()}
+        {view === 'APPLY' && ApplyView()}
+        {view === 'HISTORY' && HistoryView()}
+        {view === 'SUCCESS' && SuccessView()}
+      </InnerPages>
       <AttachmentSourceSheet
         visible={showSourceSheet}
         onCamera={() => afterSheet(takePhoto)}

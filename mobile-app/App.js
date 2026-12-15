@@ -45,7 +45,7 @@ import TermsScreen from './src/components/TermsScreen';
 import { useTermsDue, termsDueNow } from './src/services/TermsConsent';
 import { useRizoNew } from './src/services/CompanyFeatures';
 
-import OfflineBanner from './src/components/OfflineBanner';
+import OfflineBanner, { OfflineStatusContext, OfflinePageLayout } from './src/components/OfflineBanner';
 import { installTapRecorder } from './src/services/TapRecorder';
 import { startAuditTrail, setAuditScreen, auditSignOut } from './src/services/AuditTrail';
 import { tabBarHeight, tabBarBottomPad } from './src/components/tabBarLayout';
@@ -105,7 +105,7 @@ function TabNavigator({ route, navigation }) {
       await clearUserSession();
       navigation.replace('Login');
     };
-    return <TermsScreen user={route.params?.user} onSignOut={signOut} />;
+    return <TermsScreen user={route.params?.user} onSignOut={signOut} initialDoc={termsDue.doc} />;
   }
 
   return (
@@ -186,6 +186,7 @@ function AppContent() {
   const isLargeScreen = width >= LARGE_SCREEN_BREAKPOINT;
   const [currentRoute, setCurrentRoute] = useState('Splash');
   const [offlineBarVisible, setOfflineBarVisible] = useState(false);
+  const [networkStatus, setNetworkStatus] = useState('online'); // from OfflineBanner: 'online' | 'offline' | 'restored'
   const navigationRef = React.useRef(null);
 
   const lastNotifResponse = Notifications.useLastNotificationResponse();
@@ -260,6 +261,7 @@ function AppContent() {
   }, []);
 
   const content = (
+    <OfflineStatusContext.Provider value={networkStatus}>
     <OfflineBarContext.Provider value={offlineBarVisible}>
       <NavigationContainer
         ref={navigationRef}
@@ -287,6 +289,11 @@ function AppContent() {
             contentStyle: { backgroundColor: theme.bg },
             animation: route.params?.homeFromRight ? 'ios_from_left' : 'ios_from_right',
           })}
+          // Offline, each page carries its own "No Internet Connection" box, so the box slides in and out with the
+          // page like the page itself (components/OfflineBanner.js; edited by Bindhu 15-12-2026)
+          screenLayout={({ route, children }) => (
+            <OfflinePageLayout route={route} navigationRef={navigationRef}>{children}</OfflinePageLayout>
+          )}
         >
           <Stack.Screen name="Splash" component={SplashScreen} />
           <Stack.Screen name="Welcome" component={WelcomeScreen} />
@@ -318,8 +325,9 @@ function AppContent() {
         </Stack.Navigator>
       </NavigationContainer>
       <HrFloatingButton currentRoute={currentRoute} navigationRef={navigationRef} />
-      <OfflineBanner currentRoute={currentRoute} navigationRef={navigationRef} onBarVisibleChange={setOfflineBarVisible} />
+      <OfflineBanner currentRoute={currentRoute} onBarVisibleChange={setOfflineBarVisible} onStatusChange={setNetworkStatus} />
     </OfflineBarContext.Provider>
+    </OfflineStatusContext.Provider>
   );
 
   if (!isLargeScreen) return content;

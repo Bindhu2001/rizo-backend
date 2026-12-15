@@ -85,6 +85,11 @@ export const lightTheme = {
   warning: '#F97316',
   info: '#3B82F6',
   modalOverlay: 'rgba(0,0,0,0.4)',
+  // edited by Bindhu 15-12-2026: bottom sheets and dropdown lists have no dark screen behind them (it slid up with
+  // the sheet, user 2026-12-15). The page stays as it is; the sheet's shadow and edge line set it apart.
+  sheetOverlay: 'transparent',
+  sheetShadow: { shadowColor: '#000', shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.16, shadowRadius: 14, elevation: 24, borderWidth: 1, borderBottomWidth: 0, borderColor: '#E5E7EB' },
+  popShadow: { shadowColor: '#000', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.18, shadowRadius: 16, elevation: 16, borderWidth: 1, borderColor: '#E5E7EB' },
   statusBarStyle: 'dark-content',
   statusBarBg: '#FFFFFF',
   tabBarBg: '#FFFFFF',
@@ -111,6 +116,9 @@ export const darkTheme = {
   warning: '#FB923C',
   info: '#60A5FA',
   modalOverlay: 'rgba(0,0,0,0.7)',
+  sheetOverlay: 'transparent', // see lightTheme (edited by Bindhu 15-12-2026)
+  sheetShadow: { shadowColor: '#000', shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.5, shadowRadius: 14, elevation: 24, borderWidth: 1, borderBottomWidth: 0, borderColor: '#475569' },
+  popShadow: { shadowColor: '#000', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.5, shadowRadius: 16, elevation: 16, borderWidth: 1, borderColor: '#475569' },
   statusBarStyle: 'light-content',
   statusBarBg: '#0F172A',
   tabBarBg: '#1E293B',

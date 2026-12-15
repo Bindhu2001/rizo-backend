@@ -19,6 +19,7 @@ import SignupExtraDetails, { EMPTY_SIGNUP_DETAILS, documentPayload, signupRows }
 import SignupScan from '../components/SignupScan';
 import { useTheme } from '../components/ThemeContext';
 import { useSwipeBackToMainView } from '../components/useSwipeBack';
+import InnerPages from '../components/InnerPages';
 import { API_ENDPOINTS } from '../constants/Config';
 import { setSignupCompany, isSignupRizoNew } from '../services/SignupScan';
 
@@ -109,8 +110,8 @@ const SimplePickerModal = ({ visible, title, options, selected, onClose, onSelec
   const insets = useSafeAreaInsets();
   return (
   <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-    <TouchableOpacity style={[st.modalOverlay, { backgroundColor: theme.modalOverlay }]} activeOpacity={1} onPress={onClose}>
-      <View style={[st.modalSheet, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
+    <TouchableOpacity style={[st.modalOverlay, { backgroundColor: theme.sheetOverlay }]} activeOpacity={1} onPress={onClose}>
+      <View style={[st.modalSheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
         <View style={[st.modalHandle, { backgroundColor: theme.border }]} />
         <Text style={[st.modalTitle, { color: theme.textMuted }]}>{title}</Text>
         <ScrollView style={{ maxHeight: Math.min(320, hp(40)) }}>
@@ -146,8 +147,8 @@ const CountryPickerModal = ({ visible, countries, selected, onClose, onSelect })
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       {/* The sheet rides above the keyboard while searching */}
       <KeyboardSafeView behavior={KEYBOARD_AVOID_BEHAVIOR} style={{ flex: 1 }}>
-      <TouchableOpacity style={[st.modalOverlay, { backgroundColor: theme.modalOverlay }]} activeOpacity={1} onPress={onClose}>
-        <View style={[st.modalSheet, { backgroundColor: theme.card, maxHeight: '80%', paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
+      <TouchableOpacity style={[st.modalOverlay, { backgroundColor: theme.sheetOverlay }]} activeOpacity={1} onPress={onClose}>
+        <View style={[st.modalSheet, theme.sheetShadow, { backgroundColor: theme.card, maxHeight: '80%', paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
           <View style={[st.modalHandle, { backgroundColor: theme.border }]} />
           <Text style={[st.modalTitle, { color: theme.textMuted }]}>Select Country</Text>
           <TextInput
@@ -709,11 +710,14 @@ const SignupScreen = ({ navigation }) => {
     return 0;
   };
 
+  // Each step slides in from the right like other pages; Back slides it out to the right (edited by Bindhu 15-12-2026)
+  const page = (el) => <InnerPages pageKey={step} depth={step}>{el}</InnerPages>;
+
   // ════════════════════════════════════════════════════════════════════════════
   // ── STEP 0: WELCOME CAROUSEL
   // ════════════════════════════════════════════════════════════════════════════
   if (step === 0) {
-    return (
+    return page(
       <View style={[st.container, { backgroundColor: theme.bg }]}>
         <StatusBar barStyle={theme.statusBarStyle} backgroundColor={theme.bg} />
         {/* Each slide is exactly as wide as the list on screen (measured), not the width read when the app started:
@@ -756,7 +760,7 @@ const SignupScreen = ({ navigation }) => {
   // ── STEP 1: EMAIL + COMPANY CODE
   // ════════════════════════════════════════════════════════════════════════════
   if (step === 1) {
-    return (
+    return page(
       <View style={[st.container, { backgroundColor: theme.bg }]}>
         <StatusBar barStyle={theme.statusBarStyle} backgroundColor={theme.bg} />
         <CustomAlert config={alertCfg} onClose={() => setAlertCfg(null)} />
@@ -799,7 +803,7 @@ const SignupScreen = ({ navigation }) => {
   // ── STEP 8: SUCCESS
   // ════════════════════════════════════════════════════════════════════════════
   if (step === 8) {
-    return (
+    return page(
       <SafeAreaView style={[st.container, { justifyContent: 'center', alignItems: 'center', backgroundColor: theme.bg }]}>
         <StatusBar barStyle={theme.statusBarStyle} backgroundColor={theme.bg} />
         <View style={st.successCircle}>
@@ -821,7 +825,7 @@ const SignupScreen = ({ navigation }) => {
   // ════════════════════════════════════════════════════════════════════════════
   // ── STEPS 3 / 4 / 5 / 6  —  purple top + white card bottom
   // ════════════════════════════════════════════════════════════════════════════
-  return (
+  return page(
     <SafeAreaView style={[st.container, { backgroundColor: theme.bg }]} edges={['top']}>
       <StatusBar barStyle={theme.statusBarStyle} backgroundColor={theme.bg} />
 
@@ -1077,8 +1081,8 @@ const SignupScreen = ({ navigation }) => {
 
       {/* ── Photo Modal ── */}
       <Modal visible={showPicModal} transparent statusBarTranslucent animationType="slide" onRequestClose={() => setShowPicModal(false)}>
-        <View style={[st.modalOverlay, { backgroundColor: theme.modalOverlay }]}>
-          <View style={[st.modalSheet, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
+        <View style={[st.modalOverlay, { backgroundColor: theme.sheetOverlay }]}>
+          <View style={[st.modalSheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
             <View style={[st.modalHandle, { backgroundColor: theme.border }]} />
             <Text style={[st.modalTitle, { color: theme.textMuted }]}>Profile Photo</Text>
             <TouchableOpacity style={st.modalRow} onPress={() => pickImage(true)}>
@@ -1110,9 +1114,9 @@ const SignupScreen = ({ navigation }) => {
       {showDobPicker && (
         Platform.OS === 'ios' ? (
           <Modal transparent statusBarTranslucent animationType="slide" onRequestClose={() => setShowDobPicker(false)}>
-            <TouchableOpacity style={[st.modalOverlay, { backgroundColor: theme.modalOverlay }]} activeOpacity={1} onPress={() => setShowDobPicker(false)}>
+            <TouchableOpacity style={[st.modalOverlay, { backgroundColor: theme.sheetOverlay }]} activeOpacity={1} onPress={() => setShowDobPicker(false)}>
               {/* Claims taps so only the dimmed area outside the sheet closes it */}
-              <View style={[st.modalSheet, { backgroundColor: theme.card, paddingBottom: Math.max(32, insets.bottom + moderateScale(8)) }]} onStartShouldSetResponder={() => true}>
+              <View style={[st.modalSheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(32, insets.bottom + moderateScale(8)) }]} onStartShouldSetResponder={() => true}>
                 <View style={[st.modalHandle, { backgroundColor: theme.border }]} />
                 <Text style={[st.modalTitle, { color: theme.textMuted }]}>Date of Birth</Text>
                 <DateTimePicker

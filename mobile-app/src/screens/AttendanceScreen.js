@@ -360,8 +360,8 @@ const AttendanceScreen = ({ navigation, route }) => {
 
       {/* ── Month Picker Modal ── */}
       <Modal visible={showMonthPicker} transparent animationType="slide" onRequestClose={() => setShowMonthPicker(false)} statusBarTranslucent>
-        <Pressable style={[s.modalOverlay, { backgroundColor: theme.modalOverlay }]} onPress={() => setShowMonthPicker(false)}>
-          <View style={[s.modalSheet, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
+        <Pressable style={[s.modalOverlay, { backgroundColor: theme.sheetOverlay }]} onPress={() => setShowMonthPicker(false)}>
+          <View style={[s.modalSheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
             <View style={[s.modalHandle, { backgroundColor: theme.border }]} />
             <Text style={[s.modalTitle, { color: theme.text }]}>Select Month</Text>
             <ScrollView showsVerticalScrollIndicator={false}>

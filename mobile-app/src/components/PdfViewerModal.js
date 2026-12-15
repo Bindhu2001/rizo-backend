@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, View, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import SlidePageModal from './SlidePageModal';
 import { WebView } from 'react-native-webview';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Share2 } from 'lucide-react-native';
@@ -91,7 +92,10 @@ const PdfViewerModal = ({ visible, uri, title, onClose, onShare }) => {
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    // Slides in from the right like the other pages, not up from the bottom (components/SlidePageModal.js;
+    // edited by Bindhu 15-12-2026)
+    <SlidePageModal visible={visible} onRequestClose={onClose}>
+      {visible && (
       <View style={[styles.container, { backgroundColor: theme.bg, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <View style={[styles.header, { borderBottomColor: theme.border }]}>
           <TouchableOpacity onPress={onClose} style={[styles.iconBtn, { backgroundColor: theme.cardSoft }]} accessibilityLabel="Close">
@@ -131,7 +135,8 @@ const PdfViewerModal = ({ visible, uri, title, onClose, onShare }) => {
           ) : null}
         </View>
       </View>
-    </Modal>
+      )}
+    </SlidePageModal>
   );
 };
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Modal, Platform } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import SlidePageModal from './SlidePageModal';
 import { ShieldCheck, Square, SquareCheckBig, X } from 'lucide-react-native';
 import { Text, tintBg } from './AppText';
 import CustomAlert from './CustomAlert';
@@ -14,13 +15,15 @@ import { fetchTermsDocument, acceptTerms, dismissTermsForNow } from '../services
 // (platform admin console), so changing them needs no new app version. If the server can't be reached the employee
 // is let in and asked again on a later app open.
 // onSignOut: the app's usual sign-out (App.js), run on Disagree.
+// initialDoc: the text, already loaded when the server was asked before the screen opened (services/TermsConsent.js
+// checkTerms) - shown at once, no loading. edited by Bindhu 15-12-2026
 
-const TermsScreen = ({ user, onSignOut }) => {
+const TermsScreen = ({ user, onSignOut, initialDoc }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const userId = user?.user_id;
-  const [doc, setDoc] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [doc, setDoc] = useState(initialDoc || null);
+  const [loading, setLoading] = useState(!initialDoc);
   const [ticked, setTicked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [full, setFull] = useState(null); // 'terms' | 'privacy'
@@ -38,7 +41,7 @@ const TermsScreen = ({ user, onSignOut }) => {
     }
   };
 
-  useEffect(() => { load(); }, [userId]);
+  useEffect(() => { if (!initialDoc) load(); }, [userId]);
 
   const signOut = () => onSignOut?.();
 
@@ -137,9 +140,12 @@ const TermsScreen = ({ user, onSignOut }) => {
         </View>
       </ScrollView>
 
-      <Modal visible={!!full} animationType="slide" onRequestClose={() => setFull(null)}>
+      {/* The full text slides in from the right like the other pages, not up from the bottom
+          (components/SlidePageModal.js; edited by Bindhu 15-12-2026) */}
+      <SlidePageModal visible={!!full} onRequestClose={() => setFull(null)}>
         {/* iOS: inside a sliding Modal the SafeAreaView reads a 0 top inset (title on the clock row, close button under
             the status bar), so the top/bottom gaps come from the app-level insets, as on the Visits screens. */}
+        {!!full && (
         <SafeAreaView
           style={[s.container, { backgroundColor: theme.bg }, Platform.OS === 'ios' && { paddingTop: insets.top, paddingBottom: insets.bottom }]}
           edges={Platform.OS === 'ios' ? ['left', 'right'] : ['top', 'left', 'right', 'bottom']}
@@ -158,7 +164,8 @@ const TermsScreen = ({ user, onSignOut }) => {
             </TouchableOpacity>
           </ScrollView>
         </SafeAreaView>
-      </Modal>
+        )}
+      </SlidePageModal>
 
       <CustomAlert config={alertCfg} onClose={() => setAlertCfg(null)} />
     </SafeAreaView>

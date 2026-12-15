@@ -10,6 +10,7 @@ import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the focused field above the keyboard
 import { API_ENDPOINTS } from '../constants/Config';
 import { useTheme } from '../components/ThemeContext';
+import InnerPages from '../components/InnerPages';
 
 // Forgot password, all inside the app (no link to open):
 //  1. User ID or email -> the server emails a 6-digit code to the account's registered email (forgot_password_code)
@@ -139,6 +140,8 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
   return (
     <View style={[s.container, { backgroundColor: theme.bg }]}>
       <StatusBar barStyle={theme.statusBarStyle} backgroundColor={theme.bg} />
+      {/* The code step slides in from the right like other pages; Back slides it out to the right (edited by Bindhu 15-12-2026) */}
+      <InnerPages pageKey={step} depth={step}>
       <SafeAreaView style={{ flex: 1 }}>
         <View style={s.header}>
           <TouchableOpacity onPress={() => (step === 2 ? setStep(1) : navigation.goBack())} style={s.backBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel="Back">
@@ -274,6 +277,7 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
           </ScrollView>
         </KeyboardSafeView>
       </SafeAreaView>
+      </InnerPages>
       <CustomAlert config={alertCfg} onClose={() => setAlertCfg(null)} />
     </View>
   );

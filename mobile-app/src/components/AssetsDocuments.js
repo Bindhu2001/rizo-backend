@@ -360,9 +360,9 @@ const AssetDetail = ({ asset, onClose }) => {
   );
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={[st.sheetOverlay, { backgroundColor: theme.modalOverlay }]}>
+      <View style={[st.sheetOverlay, { backgroundColor: theme.sheetOverlay }]}>
         <TouchableOpacity style={{ flex: 1, alignSelf: 'stretch' }} activeOpacity={1} onPress={onClose} />
-        <View style={[st.sheet, { backgroundColor: theme.card, paddingBottom: Math.max(insets.bottom, 12) + moderateScale(8) }]}>
+        <View style={[st.sheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(insets.bottom, 12) + moderateScale(8) }]}>
           <View style={[st.grabber, { backgroundColor: theme.border }]} />
           <View style={st.sheetHead}>
             <View style={[st.rowIcon, { backgroundColor: theme.isDark ? '#2563EB26' : '#2563EB14' }]}><Package color="#2563EB" size={20} /></View>

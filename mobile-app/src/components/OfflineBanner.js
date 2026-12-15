@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext, useRef } from 'react';
 import { View, StyleSheet, Animated, Platform, TouchableOpacity } from 'react-native';
 import { Text } from './AppText';
 import * as Network from 'expo-network';
@@ -10,15 +10,115 @@ import { useTheme } from './ThemeContext';
 import { getLoggedUser } from '../services/LocalDB';
 import SyncService from '../services/SyncService';
 
-const OfflineBanner = ({ currentRoute, navigationRef, onBarVisibleChange }) => {
+// edited by Bindhu 15-12-2026: the "No Internet Connection" screen is part of each page now (App.js screenLayout →
+// OfflinePageLayout below), so it slides in from the right with the page and out to the right on Back, like any page,
+// online or offline (user 2026-12-15). Before, it lay over the whole app and just appeared / vanished at once while
+// the page under it slid. OfflineBanner keeps checking the network and shows the red / green bar.
+
+/** 'online' | 'offline' | 'restored' (the green "We are back !" for 2 s), from OfflineBanner (App.js) */
+export const OfflineStatusContext = React.createContext('online');
+
+const BAR_SCREENS = ['HomeTab'];
+const SILENT_SCREENS = ['Visits', 'Splash'];
+
+// The page a stack route shows: Main = its open bottom tab (Home until the tabs are known)
+const shownScreen = (route) => {
+  if (route?.name !== 'Main') return route?.name;
+  const tabs = route.state;
+  if (tabs?.routes?.length) return tabs.routes[typeof tabs.index === 'number' ? tabs.index : tabs.routes.length - 1]?.name;
+  return route.params?.screen || 'HomeTab';
+};
+
+// The full-page "No Internet Connection" box with Back to Home. fadeIn: the connection was lost while the page was
+// open (fades in); a page opened while offline has it from the start, so it slides in with the page.
+const OfflineBlocker = ({ navigationRef, fadeIn }) => {
   const theme = useTheme();
+  const fadeAnim = useRef(new Animated.Value(fadeIn ? 0 : 1)).current;
+  useEffect(() => {
+    if (fadeIn) Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <Animated.View style={[styles.blockerContainer, { opacity: fadeAnim, backgroundColor: theme.isDark ? 'rgba(15,23,42,0.98)' : 'rgba(249, 250, 251, 0.98)' }]}>
+      <View style={[styles.blockerCard, { backgroundColor: theme.card }]}>
+        <View style={[styles.iconCircle, { backgroundColor: theme.isDark ? '#4C1D24' : '#FEF2F2' }]}>
+          <WifiOff color={COLORS.danger} size={48} strokeWidth={1.5} />
+        </View>
+        <Text style={[styles.blockerTitle, { color: theme.text }]}>No Internet Connection</Text>
+        <Text style={[styles.blockerSub, { color: theme.textLight }]}>This page requires an active internet connection to function properly.</Text>
+        <TouchableOpacity
+          style={styles.homeButton}
+          onPress={async () => {
+            // Go back to the Home that is already open: close the pages above it and switch to the Home
+            // tab. Rebuilding Home (the reset below) shows its loading screen again, slow on Android.
+            // merge keeps Main's { user }; the new `screen` param makes the tabs switch to Home.
+            const nav = navigationRef?.current;
+            const routes = nav?.getRootState?.()?.routes || [];
+            const mainOpen = routes.some((r) => r.name === 'Main');
+            if (mainOpen) {
+              const goHome = () => nav.dispatch(StackActions.popTo('Main', { screen: 'HomeTab' }, { merge: true }));
+              const top = routes[routes.length - 1];
+              if (top && top.name !== 'Main') {
+                // Home comes in from the right (right to left), on Android and iOS (user 2026-12-15): the page being
+                // closed is marked homeFromRight, which App.js turns into the slide that leaves to the left. The
+                // short wait lets that new slide reach the page before it closes.
+                nav.dispatch({ ...CommonActions.setParams({ homeFromRight: true }), source: top.key });
+                setTimeout(goHome, 80);
+                return;
+              }
+              goHome(); // on a bottom tab (Requests / Approvals / Profile): switches to the Home tab
+              return;
+            }
+            // Home not open (should not happen after login): build it as before
+            try {
+              const user = await getLoggedUser();
+              navigationRef?.current?.dispatch(
+                CommonActions.reset({
+                  index: 0,
+                  routes: [{ name: 'Main', params: { user: user || undefined, screen: 'HomeTab' } }],
+                })
+              );
+            } catch (_) {
+              navigationRef?.current?.dispatch(
+                CommonActions.reset({ index: 0, routes: [{ name: 'Main', params: { screen: 'HomeTab' } }] })
+              );
+            }
+          }}
+        >
+          <Home size={14} color="#FFF" strokeWidth={2.5} />
+          <Text style={styles.homeButtonText}>Back to Home</Text>
+        </TouchableOpacity>
+      </View>
+    </Animated.View>
+  );
+};
+
+/**
+ * Every page of the app's stack is wrapped in this (App.js screenLayout): offline, the page carries its own
+ * "No Internet Connection" box (not Home, Visits, Splash - as before), so the box moves with the page.
+ */
+export const OfflinePageLayout = ({ route, navigationRef, children }) => {
+  const status = useContext(OfflineStatusContext);
+  const screen = shownScreen(route);
+  const blocked = status === 'offline' && !BAR_SCREENS.includes(screen) && !SILENT_SCREENS.includes(screen);
+  // The connection was lost just now (not: this page was opened, or a bottom tab switched, while offline)
+  const lastStatus = useRef(status);
+  const lostNow = status === 'offline' && lastStatus.current !== 'offline';
+  lastStatus.current = status;
+  return (
+    <View style={styles.page}>
+      {children}
+      {blocked && <OfflineBlocker navigationRef={navigationRef} fadeIn={lostNow} />}
+    </View>
+  );
+};
+
+const OfflineBanner = ({ currentRoute, onBarVisibleChange, onStatusChange }) => {
   const [status, setStatus] = useState('online'); // 'online', 'offline', 'restored'
   const insets = useSafeAreaInsets();
   const slideAnim = React.useRef(new Animated.Value(-100)).current;
-  const fadeAnim = React.useRef(new Animated.Value(0)).current;
 
-  const BAR_SCREENS = ['HomeTab'];
-  const SILENT_SCREENS = ['Visits', 'Splash'];
+  useEffect(() => { onStatusChange?.(status); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const isBar = BAR_SCREENS.includes(currentRoute);
@@ -41,28 +141,16 @@ const OfflineBanner = ({ currentRoute, navigationRef, onBarVisibleChange }) => {
             tension: 50,
             friction: 8
           }).start();
-          // Blocker animation
-          Animated.timing(fadeAnim, {
-            toValue: 1,
-            duration: 400,
-            useNativeDriver: true,
-          }).start();
+          // (the page's own "No Internet Connection" box fades in by itself: OfflinePageLayout)
         } else if (!isActuallyOffline && status === 'offline') {
           setStatus('restored');
           SyncService.syncAll().catch(() => {});
           setTimeout(() => {
-            Animated.parallel([
-              Animated.timing(slideAnim, {
-                toValue: -100,
-                duration: 500,
-                useNativeDriver: true,
-              }),
-              Animated.timing(fadeAnim, {
-                toValue: 0,
-                duration: 400,
-                useNativeDriver: true,
-              })
-            ]).start(() => setStatus('online'));
+            Animated.timing(slideAnim, {
+              toValue: -100,
+              duration: 500,
+              useNativeDriver: true,
+            }).start(() => setStatus('online'));
           }, 2000);
         }
       } catch (e) {
@@ -83,62 +171,8 @@ const OfflineBanner = ({ currentRoute, navigationRef, onBarVisibleChange }) => {
   const isRestored = status === 'restored';
   const isBarScreen = BAR_SCREENS.includes(currentRoute);
 
-  // 1. Full Screen Blocker UI (all pages except Home/Visits/Splash)
-  if (!isBarScreen && status === 'offline') {
-    return (
-      <Animated.View style={[styles.blockerContainer, { opacity: fadeAnim, backgroundColor: theme.isDark ? 'rgba(15,23,42,0.98)' : 'rgba(249, 250, 251, 0.98)' }]}>
-        <View style={[styles.blockerCard, { backgroundColor: theme.card }]}>
-          <View style={[styles.iconCircle, { backgroundColor: theme.isDark ? '#4C1D24' : '#FEF2F2' }]}>
-            <WifiOff color={COLORS.danger} size={48} strokeWidth={1.5} />
-          </View>
-          <Text style={[styles.blockerTitle, { color: theme.text }]}>No Internet Connection</Text>
-          <Text style={[styles.blockerSub, { color: theme.textLight }]}>This page requires an active internet connection to function properly.</Text>
-          <TouchableOpacity
-            style={styles.homeButton}
-            onPress={async () => {
-              // Go back to the Home that is already open: close the pages above it and switch to the Home
-              // tab. Rebuilding Home (the reset below) shows its loading screen again, slow on Android.
-              // merge keeps Main's { user }; the new `screen` param makes the tabs switch to Home.
-              const nav = navigationRef?.current;
-              const routes = nav?.getRootState?.()?.routes || [];
-              const mainOpen = routes.some((r) => r.name === 'Main');
-              if (mainOpen) {
-                const goHome = () => nav.dispatch(StackActions.popTo('Main', { screen: 'HomeTab' }, { merge: true }));
-                const top = routes[routes.length - 1];
-                if (top && top.name !== 'Main') {
-                  // Home comes in from the right (right to left), on Android and iOS (user 2026-12-15): the page being
-                  // closed is marked homeFromRight, which App.js turns into the slide that leaves to the left. The
-                  // short wait lets that new slide reach the page before it closes.
-                  nav.dispatch({ ...CommonActions.setParams({ homeFromRight: true }), source: top.key });
-                  setTimeout(goHome, 80);
-                  return;
-                }
-                goHome(); // on a bottom tab (Requests / Approvals / Profile): switches to the Home tab
-                return;
-              }
-              // Home not open (should not happen after login): build it as before
-              try {
-                const user = await getLoggedUser();
-                navigationRef?.current?.dispatch(
-                  CommonActions.reset({
-                    index: 0,
-                    routes: [{ name: 'Main', params: { user: user || undefined, screen: 'HomeTab' } }],
-                  })
-                );
-              } catch (_) {
-                navigationRef?.current?.dispatch(
-                  CommonActions.reset({ index: 0, routes: [{ name: 'Main', params: { screen: 'HomeTab' } }] })
-                );
-              }
-            }}
-          >
-            <Home size={14} color="#FFF" strokeWidth={2.5} />
-            <Text style={styles.homeButtonText}>Back to Home</Text>
-          </TouchableOpacity>
-        </View>
-      </Animated.View>
-    );
-  }
+  // 1. Full Screen Blocker UI (all pages except Home/Visits/Splash): drawn inside each page now (OfflinePageLayout)
+  if (!isBarScreen && status === 'offline') return null;
 
   // 2. Full-width Bar Banner UI (Home only)
   return (
@@ -161,6 +195,7 @@ const OfflineBanner = ({ currentRoute, navigationRef, onBarVisibleChange }) => {
 
 const styles = StyleSheet.create({
   // Blocker Styles
+  page: { flex: 1 },
   blockerContainer: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(249, 250, 251, 0.98)',

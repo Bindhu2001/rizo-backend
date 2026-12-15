@@ -6,6 +6,7 @@ import * as Haptics from 'expo-haptics';
 import { getLoggedUser } from '../services/LocalDB';
 import { refreshCompanyFeatures } from '../services/CompanyFeatures';
 import { loadPunchConfig, warmUpLocation } from '../services/PunchPrefetch';
+import { checkTerms, waitTermsCheck } from '../services/TermsConsent';
 import { useTheme } from '../components/ThemeContext';
 import { SCREEN_WIDTH } from '../components/Theme';
 
@@ -48,8 +49,12 @@ const SplashScreen = ({ navigation }) => {
     // 0. While the animation plays, refresh the punch type from the server
     //    (when online; saved to LocalDB for offline use) and start a GPS fix.
     //    Never blocks navigation.
+    //    The Terms & Privacy check starts here too, so a needed agree screen opens straight after the splash
+    //    (before Home), with the text loaded; agreed already (web, another phone) = nothing shows. edited by Bindhu 15-12-2026
+    let termsCheck = null;
     getLoggedUser().then((user) => {
       if (!user?.user_id) return;
+      termsCheck = checkTerms(user.user_id);
       loadPunchConfig(user.user_id).catch(() => {});
       refreshCompanyFeatures(user.user_id).catch(() => {}); // the company's features, asked again on every start
       warmUpLocation();
@@ -79,6 +84,9 @@ const SplashScreen = ({ navigation }) => {
         try {
           const user = await getLoggedUser();
           if (user && user.user_id) {
+            // The Terms check gets at most 2.5 s more (usually done during the animation); slower = Home opens and the
+            // agree screen, if needed, follows once the answer comes
+            await waitTermsCheck(termsCheck || checkTerms(user.user_id), 2500);
             navigation.replace('Main', { user });
           } else {
             navigation.replace('Login');

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Animated, AppState, PanResponder, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from './AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import { useTheme } from './ThemeContext';
 import { HrQueriesApi } from '../services/RevampApi';
 import { getLoggedUser } from '../services/LocalDB';
 import { useMenuAccess, planBlock } from '../services/MenuAccess';
+import { OfflineStatusContext } from './OfflineBanner';
 
 // Connect to HR as a floating round icon, like the web employee login's chat bubble: shown on the main tab
 // screens, with a badge for unread HR replies. Drag it anywhere (like the Ask RIZO logo on the web); the spot is
@@ -30,7 +31,10 @@ const HrFloatingButton = ({ currentRoute, navigationRef }) => {
   const [userId, setUserId] = useState(null);
   useEffect(() => { getLoggedUser().then((u) => setUserId(u?.user_id || null)).catch(() => {}); }, [currentRoute]);
   const planLocked = planBlock(useMenuAccess(userId), 'hr-connect') === 'plan'; // view only still opens it
-  const visible = TAB_SCREENS.includes(currentRoute) && !planLocked;
+  // Offline, Requests / Approvals / Profile show the page's "No Internet Connection" box (components/OfflineBanner.js):
+  // the icon stays hidden there, as when that box lay over the whole app (edited by Bindhu 15-12-2026)
+  const offlineBox = useContext(OfflineStatusContext) === 'offline' && currentRoute !== 'HomeTab';
+  const visible = TAB_SCREENS.includes(currentRoute) && !planLocked && !offlineBox;
   const [unread, setUnread] = useState(0);
 
   // Keep the whole icon on screen: below the status bar, above the home bar

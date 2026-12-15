@@ -628,8 +628,8 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
 
       {/* Month Picker Modal */}
       <Modal visible={showMonthPicker} transparent animationType="slide" onRequestClose={() => setShowMonthPicker(false)} statusBarTranslucent>
-        <Pressable style={[s.modalOverlay, { backgroundColor: theme.modalOverlay }]} onPress={() => setShowMonthPicker(false)}>
-          <View style={[s.sheet, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
+        <Pressable style={[s.modalOverlay, { backgroundColor: theme.sheetOverlay }]} onPress={() => setShowMonthPicker(false)}>
+          <View style={[s.sheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
             <View style={[s.handle, { backgroundColor: theme.border }]} />
             <Text style={[s.sheetTitle, { color: theme.text }]}>Select Month</Text>
             <ScrollView>
@@ -648,8 +648,8 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
       </Modal>
       {/* History Filter Picker Modal */}
       <Modal visible={showHistFilterPicker} transparent animationType="slide" onRequestClose={() => setShowHistFilterPicker(false)} statusBarTranslucent>
-        <Pressable style={[s.modalOverlay, { backgroundColor: theme.modalOverlay }]} onPress={() => setShowHistFilterPicker(false)}>
-          <View style={[s.sheet, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
+        <Pressable style={[s.modalOverlay, { backgroundColor: theme.sheetOverlay }]} onPress={() => setShowHistFilterPicker(false)}>
+          <View style={[s.sheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
             <View style={[s.handle, { backgroundColor: theme.border }]} />
             <Text style={[s.sheetTitle, { color: theme.text }]}>Filter History</Text>
             {histFilterOptions.map((key) => {

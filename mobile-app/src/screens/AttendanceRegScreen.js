@@ -22,6 +22,7 @@ import NotificationManager from '../services/NotificationManager';
 import { useFocusEffect } from '@react-navigation/native';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
 import { useSwipeBackToMainView } from '../components/useSwipeBack';
+import InnerPages from '../components/InnerPages';
 import { useWorkPeriod, calendarPeriod, monthOptions, currentPeriodMonth, outsidePeriod } from '../services/WorkPeriod';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 
@@ -715,8 +716,8 @@ const ReasonPickerModal = ({ visible, value, onClose, onConfirm }) => {
   const insets = useSafeAreaInsets();
   return (
   <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-    <Pressable style={[rp.overlay, { backgroundColor: theme.modalOverlay }]} onPress={onClose}>
-      <View style={[rp.sheet, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
+    <Pressable style={[rp.overlay, { backgroundColor: theme.sheetOverlay }]} onPress={onClose}>
+      <View style={[rp.sheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
         <View style={[rp.handle, { backgroundColor: theme.border }]} />
         <ScrollView>
           {REASONS.map((r) => (
@@ -940,10 +941,13 @@ const AttendanceRegScreen = ({ navigation, route }) => {
   };
 
   // ─── Views ────────────────────────────────────────────────────────
+  // The request form and the success page slide in from the right like other pages (edited by Bindhu 15-12-2026)
+  const page = (el) => <InnerPages pageKey={view} depth={view === 'MAIN' ? 0 : view === 'SUCCESS' ? 2 : 1}>{el}</InnerPages>;
+
   if (view === 'FORM') {
     const isSubmitActive = !!reason && !!logTime && !!remarks.trim();
-    
-    return (
+
+    return page(
       <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
         <View style={[s.headerBar, { backgroundColor: theme.bg }]}>
           <TouchableOpacity onPress={() => setView('MAIN')} style={s.backBtn}>
@@ -1014,7 +1018,7 @@ const AttendanceRegScreen = ({ navigation, route }) => {
   }
 
   if (view === 'SUCCESS') {
-    return (
+    return page(
       <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
         <View style={[s.successBox, { backgroundColor: theme.bg }]}>
           <View style={[s.successAura, { backgroundColor: theme.isDark ? '#14532D' : '#F0FDF4' }]}>
@@ -1033,7 +1037,7 @@ const AttendanceRegScreen = ({ navigation, route }) => {
     );
   }
 
-  return (
+  return page(
     <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
       <View style={[s.headerBar, { backgroundColor: theme.bg }]}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBtn}>
@@ -1086,8 +1090,8 @@ const AttendanceRegScreen = ({ navigation, route }) => {
 
       {/* ── Month Picker Modal for Regularisation Screen ── */}
       <Modal visible={showMonthPickerMain} transparent animationType="slide" onRequestClose={() => setShowMonthPickerMain(false)} statusBarTranslucent>
-        <Pressable style={[s.modalOverlay, { backgroundColor: theme.modalOverlay }]} onPress={() => setShowMonthPickerMain(false)}>
-          <View style={[s.modalSheet, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
+        <Pressable style={[s.modalOverlay, { backgroundColor: theme.sheetOverlay }]} onPress={() => setShowMonthPickerMain(false)}>
+          <View style={[s.modalSheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
             <View style={[s.modalHandle, { backgroundColor: theme.border }]} />
             <Text style={[s.modalTitle, { color: theme.text }]}>Select Month</Text>
             <ScrollView showsVerticalScrollIndicator={false}>

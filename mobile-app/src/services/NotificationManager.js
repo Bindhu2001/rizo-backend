@@ -10,6 +10,7 @@ import { API_ENDPOINTS } from '../constants/Config';
 import { countPendingApprovals, pendingApprovalsMessage } from './PendingApprovals';
 import axios from 'axios';
 import { Platform } from 'react-native';
+import { emitServerPunch } from './ServerPunchEvents';
 
 const BG_TASK_NAME = 'rizo-status-check';
 // Silent pushes (data only, no alert) — e.g. PUNCH_SYNC from rizo-revamp when a biometric punch lands
@@ -68,6 +69,9 @@ class NotificationManager {
   // A biometric / web punch was recorded (PUNCH_SYNC push): re-plan the shift reminders from every punch, so a
   // "check in" / "check out" reminder that punch answers is cancelled before it fires
   static async onPunchSync() {
+    // edited by Bindhu 15-12-2026: Home's button asks the server at once too (a web / biometric punch while the app
+    // is open), not only the reminders
+    emitServerPunch();
     const user = await getLoggedUser();
     if (user?.user_id) await refreshShiftReminders(user.user_id, { forceFetch: true });
   }

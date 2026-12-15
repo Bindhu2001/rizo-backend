@@ -190,9 +190,9 @@ export const FormSheet = ({ visible, title, subtitle, onClose, children, footer 
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <KeyboardSafeView style={[s.overlay, { backgroundColor: theme.modalOverlay }]}>
+      <KeyboardSafeView style={[s.overlay, { backgroundColor: theme.sheetOverlay }]}>
         <Pressable style={{ flex: 1 }} onPress={Keyboard.dismiss} />
-        <View style={[s.sheet, { backgroundColor: theme.card, paddingBottom: Math.max(insets.bottom, 12) + moderateScale(8) }]}>
+        <View style={[s.sheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(insets.bottom, 12) + moderateScale(8) }]}>
           <View style={s.sheetHead}>
             <View style={{ flex: 1 }}>
               <Text style={[s.sheetTitle, { color: theme.text }]}>{title}</Text>
@@ -318,8 +318,8 @@ export const MonthSelect = ({ value, onChange }) => {
         <ChevronDown color={theme.textMuted} size={18} />
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={[s.overlay, pop.overlayPad, { backgroundColor: theme.modalOverlay, justifyContent: 'center' }]} onPress={() => setOpen(false)}>
-          <View style={[s.monthList, { backgroundColor: theme.card, maxHeight: pop.maxHeight }]}>
+        <Pressable style={[s.overlay, pop.overlayPad, { backgroundColor: theme.sheetOverlay, justifyContent: 'center' }]} onPress={() => setOpen(false)}>
+          <View style={[s.monthList, theme.popShadow, { backgroundColor: theme.card, maxHeight: pop.maxHeight }]}>
             <ScrollView>
               {months.map((m) => (
                 <TouchableOpacity key={m} style={s.monthItem} onPress={() => { onChange(m); setOpen(false); }}>
@@ -380,8 +380,8 @@ export const Select = ({ value, options, onChange, placeholder = '[--Select--]' 
         <ChevronDown color={theme.textMuted} size={18} />
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={[s.overlay, pop.overlayPad, { backgroundColor: theme.modalOverlay, justifyContent: 'center' }]} onPress={() => setOpen(false)}>
-          <View style={[s.monthList, { backgroundColor: theme.card, maxHeight: pop.maxHeight }]}>
+        <Pressable style={[s.overlay, pop.overlayPad, { backgroundColor: theme.sheetOverlay, justifyContent: 'center' }]} onPress={() => setOpen(false)}>
+          <View style={[s.monthList, theme.popShadow, { backgroundColor: theme.card, maxHeight: pop.maxHeight }]}>
             <ScrollView>
               {options.map((o) => (
                 <TouchableOpacity key={o.value} style={s.monthItem} onPress={() => { onChange(o.value); setOpen(false); }}>
@@ -464,8 +464,8 @@ const FilterPill = ({ icon: Icon, value, options, onChange }) => {
         <ChevronDown color={theme.isDark ? theme.primaryDeep : BRAND} size={15} />
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={[s.overlay, pop.overlayPad, { backgroundColor: theme.modalOverlay, justifyContent: 'center' }]} onPress={() => setOpen(false)}>
-          <View style={[s.monthList, { backgroundColor: theme.card, maxHeight: pop.maxHeight }]}>
+        <Pressable style={[s.overlay, pop.overlayPad, { backgroundColor: theme.sheetOverlay, justifyContent: 'center' }]} onPress={() => setOpen(false)}>
+          <View style={[s.monthList, theme.popShadow, { backgroundColor: theme.card, maxHeight: pop.maxHeight }]}>
             <ScrollView>
               {options.map((o) => (
                 <TouchableOpacity key={o.value} style={s.monthItem} onPress={() => { onChange(o.value); setOpen(false); }}>

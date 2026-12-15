@@ -29,6 +29,7 @@ import { ExpenseAttachmentApi, isWebsiteUpload, attachmentCacheName } from '../s
 import NotificationManager from '../services/NotificationManager';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
 import { useSwipeBackToMainView } from '../components/useSwipeBack';
+import InnerPages from '../components/InnerPages';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 import { useWorkPeriod, dateLimits } from '../services/WorkPeriod';
 
@@ -165,8 +166,8 @@ const SelectionModal = ({ visible, options, selectedValue, onClose, onSelect, ti
   const insets = useSafeAreaInsets();
   return (
   <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-    <TouchableOpacity style={[sm.overlay, { backgroundColor: theme.modalOverlay }]} activeOpacity={1} onPress={onClose}>
-      <View style={[sm.sheet, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
+    <TouchableOpacity style={[sm.overlay, { backgroundColor: theme.sheetOverlay }]} activeOpacity={1} onPress={onClose}>
+      <View style={[sm.sheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
         <View style={[sm.handle, { backgroundColor: theme.border }]} />
         {title && <Text style={[sm.title, { color: theme.text }]}>{title}</Text>}
         <ScrollView style={{ maxHeight: Math.min(300, hp(40)) }}>
@@ -570,6 +571,8 @@ const ExpenseScreen = ({ navigation, route }) => {
 
   return (
     <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
+      {/* Create Expenses / the success page slide in from the right like other pages (edited by Bindhu 15-12-2026) */}
+      <InnerPages pageKey={view} depth={view === 'LIST' ? 0 : view === 'SUCCESS' ? 2 : 1}>
       {view === 'LIST' && (
         <View style={{ flex: 1 }}>
           <Header title="Expenses" onBack={() => navigation.goBack()} theme={theme} />
@@ -771,6 +774,7 @@ const ExpenseScreen = ({ navigation, route }) => {
           </TouchableOpacity>
         </View>
       )}
+      </InnerPages>
 
       {/* Pickers */}
       <SelectionModal visible={showTypePicker} title="Select Expense Type" options={expenseTypes} selectedValue={expenseType?.id} labelKey="name" valueKey="id" onClose={() => setShowTypePicker(false)} onSelect={(t) => setExpenseType(t)} />

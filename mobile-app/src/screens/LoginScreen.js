@@ -15,6 +15,7 @@ import { API_ENDPOINTS } from '../constants/Config';
 import { initDB, saveUserLocally, getLocalUser } from '../services/LocalDB';
 import { auditSignIn } from '../services/AuditTrail';
 import { refreshCompanyFeatures } from '../services/CompanyFeatures';
+import { checkTerms, waitTermsCheck } from '../services/TermsConsent';
 import * as Network from 'expo-network';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTheme } from '../components/ThemeContext';
@@ -99,7 +100,12 @@ const LoginScreen = ({ navigation, route }) => {
               await saveUserLocally(user, password);
               // Which features this company has: the server says (services/CompanyFeatures.js). Never throws;
               // waits at most 5 s, so the first screens already show the right menus.
-              await refreshCompanyFeatures(user.user_id, 5000);
+              // edited by Bindhu 15-12-2026: the Terms & Privacy check at the same time (also at most 5 s), so a needed
+              // agree screen opens straight after sign-in, before Home; agreed already (web) = nothing shows
+              await Promise.all([
+                refreshCompanyFeatures(user.user_id, 5000),
+                waitTermsCheck(checkTerms(user.user_id), 5000),
+              ]);
               auditSignIn(); // audit trail: "signed in" (not awaited)
               navigation.replace('Main', { user });
               return;

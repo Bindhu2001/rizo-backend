@@ -18,6 +18,7 @@ import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the f
 import { useFooterPadding } from '../components/KeyboardDoneBar';
 import { useTheme } from '../components/ThemeContext';
 import { useSwipeBackToMainView } from '../components/useSwipeBack';
+import InnerPages from '../components/InnerPages';
 import { HrQueriesApi, apiErrorMessage, loadFailureAlertUnlessOffline } from '../services/RevampApi';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
@@ -220,8 +221,11 @@ const HrConnectScreen = ({ navigation, route }) => {
     return () => sub.remove();
   }, [view]);
 
+  // New Query slides in from the right like other pages (edited by Bindhu 15-12-2026)
+  const page = (el) => <InnerPages pageKey={view} depth={view === 'new' ? 1 : 0}>{el}</InnerPages>;
+
   if (view === 'new') {
-    return (
+    return page(
       <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
         <NewConversation
           onBack={() => setView('list')}
@@ -293,7 +297,7 @@ const HrConnectScreen = ({ navigation, route }) => {
     );
   };
 
-  return (
+  return page(
     <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
       <CustomAlert config={alertCfg} onClose={() => setAlertCfg(null)} />
       <PanelHeader

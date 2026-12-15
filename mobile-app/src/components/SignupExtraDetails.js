@@ -432,8 +432,8 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
       ))}
 
       <Modal visible={!!editing} transparent animationType="slide" statusBarTranslucent onRequestClose={closeForm}>
-        <KeyboardSafeView style={[styles.overlay, { backgroundColor: theme.modalOverlay }]}>
-          <View style={[styles.sheet, { backgroundColor: theme.card, paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <KeyboardSafeView style={[styles.overlay, { backgroundColor: theme.sheetOverlay }]}>
+          <View style={[styles.sheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(insets.bottom, 12) }]}>
             <View style={styles.sheetHead}>
               <Text style={[styles.sheetTitle, { color: theme.text }]}>{section?.add}</Text>
               <TouchableOpacity onPress={closeForm} hitSlop={HIT} accessibilityLabel="Close"><X color={theme.textMuted} size={22} /></TouchableOpacity>

@@ -13,9 +13,9 @@ const AttachmentSourceSheet = ({ visible, onCamera, cameraNote = 'Photograph the
   const footerPad = useFooterPadding();
   return (
     <Modal visible={visible} transparent statusBarTranslucent animationType="slide" onRequestClose={onClose}>
-      <View style={[s.overlay, { backgroundColor: theme.modalOverlay }]}>
+      <View style={[s.overlay, { backgroundColor: theme.sheetOverlay }]}>
         <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={onClose} />
-        <View style={[s.sheet, { backgroundColor: theme.card, paddingBottom: footerPad }]}>
+        <View style={[s.sheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: footerPad }]}>
           <View style={[s.handle, { backgroundColor: theme.border }]} />
           <Text style={[s.title, { color: theme.text }]}>Add file</Text>
 

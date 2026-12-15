@@ -37,6 +37,7 @@ import { useTheme } from '../components/ThemeContext';
 import AssetsDocuments from '../components/AssetsDocuments';
 import { ImagePreviewModal } from '../components/ImagePreview';
 import { useSwipeBackToMainView } from '../components/useSwipeBack';
+import InnerPages from '../components/InnerPages';
 
 const PLACEHOLDER_AVATAR = require('../../assets/signup/placeholdermen.jpeg');
 
@@ -396,8 +397,12 @@ const ProfileScreen = ({ navigation, route }) => {
     return source || PLACEHOLDER_AVATAR;
   };
 
+  // Each section (Personal, Official, ... Change Password) slides in from the right like other pages; back slides it
+  // out to the right (edited by Bindhu 15-12-2026)
+  const page = (el) => <InnerPages pageKey={section || 'main'} depth={section ? 1 : 0}>{el}</InnerPages>;
+
   // ── Section view wrapper ────────────────────────────────────────────────────
-  const renderSectionView = (title, children) => (
+  const renderSectionView = (title, children) => page(
     <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={safeEdges}>
       <SectionHeader title={title} onBack={() => setSection(null)} theme={theme} />
       {busy ? (
@@ -414,7 +419,7 @@ const ProfileScreen = ({ navigation, route }) => {
 
   // ── ASSETS & DOCUMENTS (My Assets, My Documents, Official Documents) ───────
   if (ALLOC_SECTIONS[section]) {
-    return (
+    return page(
       <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={safeEdges}>
         <SectionHeader title={ALLOC_SECTIONS[section].title} onBack={() => setSection(null)} theme={theme} />
         <AssetsDocuments kind={ALLOC_SECTIONS[section].kind} />
@@ -623,7 +628,7 @@ const ProfileScreen = ({ navigation, route }) => {
 
   // ── RESET PASSWORD ──────────────────────────────────────────────────────────
   if (section === 'resetPassword') {
-    return (
+    return page(
       <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={safeEdges}>
         <SectionHeader title="Reset Password" onBack={() => { setSection(null); setNewPassword(''); setConfirmPassword(''); }} theme={theme} />
         <KeyboardSafeView behavior={KEYBOARD_AVOID_BEHAVIOR} keyboardVerticalOffset={Platform.OS === 'ios' ? 20 : 0} style={{ flex: 1 }}>
@@ -699,7 +704,7 @@ const ProfileScreen = ({ navigation, route }) => {
   }
 
   // ── MAIN PROFILE VIEW ───────────────────────────────────────────────────────
-  return (
+  return page(
     <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={safeEdges}>
       <View style={s.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBtn}>

@@ -793,10 +793,10 @@ const StepInModal = ({ visible, visit, onClose, onSave, processing }) => {
     <Modal visible={visible} transparent statusBarTranslucent animationType="slide" onRequestClose={onClose}>
       <KeyboardSafeView
         behavior={KEYBOARD_AVOID_BEHAVIOR}
-        style={[sm.overlay, { backgroundColor: theme.modalOverlay }]}
+        style={[sm.overlay, { backgroundColor: theme.sheetOverlay }]}
       >
         <TouchableOpacity style={{ flex: 1 }} onPress={onClose} activeOpacity={1} />
-        <View style={[sm.sheet, { backgroundColor: theme.card }]}>
+        <View style={[sm.sheet, theme.sheetShadow, { backgroundColor: theme.card }]}>
           <View style={[sm.dragHandle, { backgroundColor: theme.border }]} />
           <Text style={[sm.title, { color: theme.text }]}>Enter details</Text>
 
@@ -1436,9 +1436,9 @@ const VisitsScreen = ({ navigation, route }) => {
       {showDatePicker && (
         Platform.OS === 'ios' ? (
           <Modal transparent statusBarTranslucent animationType="slide" onRequestClose={() => setShowDatePicker(false)}>
-            <TouchableOpacity style={[s.dateModalOverlay, { backgroundColor: theme.modalOverlay }]} activeOpacity={1} onPress={() => setShowDatePicker(false)}>
+            <TouchableOpacity style={[s.dateModalOverlay, { backgroundColor: theme.sheetOverlay }]} activeOpacity={1} onPress={() => setShowDatePicker(false)}>
               {/* Claims taps so only the dimmed area outside the sheet closes it */}
-              <View style={[s.dateModalSheet, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(36), insets.bottom + moderateScale(16)) }]} onStartShouldSetResponder={() => true}>
+              <View style={[s.dateModalSheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(36), insets.bottom + moderateScale(16)) }]} onStartShouldSetResponder={() => true}>
                 <View style={[s.dateModalHandle, { backgroundColor: theme.border }]} />
                 <DateTimePicker
                   value={new Date(selectedDate + 'T00:00:00')}

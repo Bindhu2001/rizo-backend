@@ -14,11 +14,14 @@ import { API_ENDPOINTS } from '../constants/Config';
 // Sign-out clears the saved version (LocalDB clearUserSession), so the next sign-in asks the server again.
 // Offline, or the server can't be asked: the employee is let in (punches are never stopped by this) and asked again
 // on a later app open.
+// edited by Bindhu 15-12-2026: the server is asked BEFORE the screen opens (checkTerms), so an employee who already
+// agreed (on the web, another phone) never sees it flash open and shut. The splash and the sign-in ask it before Home,
+// so when the screen is needed it comes straight after them, with the text already loaded.
 
 const savedKey = (userId) => `terms_accepted_${String(userId || '').toUpperCase()}`;
 const KEY_PREFIX = 'terms_accepted_';
 
-let current = { userId: null, due: null }; // due: { required } while the screen should show
+let current = { userId: null, due: null }; // due: { required, doc } while the screen should show (doc = the text)
 const listeners = new Set();
 
 const publish = (userId, due) => {
@@ -42,14 +45,54 @@ const saveTermsVersion = async (userId, version) => {
 const DISMISS_MS = 15 * 60 * 1000;
 let dismissed = { userId: null, until: 0 };
 
+const isResting = (userId) => dismissed.userId === userId && Date.now() < dismissed.until;
+const dueFor = (userId) => (current.userId === userId ? current.due : null);
+
+// One question to the server at a time: the splash / sign-in and the menu reply can ask at the same moment
+let asking = { userId: null, promise: null };
+
+/**
+ * Asks the server (newapp/terms_check) whether this employee still has to agree, before anything is shown:
+ * already agreed -> saved here quietly, no screen; not yet -> the screen opens with the text already loaded.
+ * Never throws: true when the server answered, false when it couldn't be asked (the employee is let in;
+ * restOnFail = don't ask again for DISMISS_MS).
+ */
+export const checkTerms = (userId, { restOnFail = false } = {}) => {
+  if (!userId) return Promise.resolve(false);
+  if (asking.userId === userId && asking.promise) return asking.promise;
+  const promise = (async () => {
+    try {
+      const doc = await fetchTermsDocument(userId); // already agreed: saved + screen closed in there
+      if (doc && !isResting(userId)) publish(userId, { required: Number(doc.version) || 1, doc });
+      return true;
+    } catch (_) {
+      if (restOnFail) dismissed = { userId, until: Date.now() + DISMISS_MS };
+      return false;
+    } finally {
+      if (asking.promise === promise) asking = { userId: null, promise: null };
+    }
+  })();
+  asking = { userId, promise };
+  return promise;
+};
+
+/** Waits for a checkTerms() at most ms (a slow network never holds the splash / sign-in longer) */
+export const waitTermsCheck = (promise, ms) =>
+  Promise.race([promise || Promise.resolve(false), new Promise((r) => setTimeout(() => r(false), ms))]);
+
 /** From the menu reply: the version to have agreed to (missing = the server couldn't say -> nothing changes) */
 export const onTermsVersion = async (userId, required) => {
   if (!userId || required === undefined || required === null) return;
   const need = Number(required) || 0;
   const saved = await savedTermsVersion(userId);
-  const resting = dismissed.userId === userId && Date.now() < dismissed.until;
-  const due = need > 0 && saved < need && !resting ? { required: need } : null;
-  if (JSON.stringify(due) !== JSON.stringify(current.userId === userId ? current.due : null)) publish(userId, due);
+  const shown = dueFor(userId);
+  if (need <= 0 || saved >= need || isResting(userId)) {
+    if (shown) publish(userId, null);
+    return;
+  }
+  if (shown && Number(shown.doc?.version) >= need) return; // already open with this version's text
+  // Newer than the saved one: the server says whether it's really still to agree (agreed on the web = nothing shows)
+  await checkTerms(userId, { restOnFail: true });
 };
 
 /** { required } while this employee has to see the agree screen, else null */
