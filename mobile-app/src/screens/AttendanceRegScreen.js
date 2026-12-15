@@ -84,12 +84,19 @@ const fmtDisplayDate = (isoDate) => {
 // Floating Label Input
 const FloatingInput = ({ label, value, onPress, icon, active, multiline, onChangeText, placeholder, editable, onIconPress, maxLength }) => {
   const theme = useTheme();
-  const Container = (onPress && !editable) ? TouchableOpacity : View;
+  // edited by Bindhu 15-12-2026 (issue 13): a typing field — a tap anywhere in its box opens the keyboard, not only
+  // on the text line
+  const inputRef = useRef(null);
+  const typing = multiline || editable;
+  const Container = typing ? Pressable : (onPress && !editable) ? TouchableOpacity : View;
+  const containerProps = typing
+    ? { accessible: false, onPress: () => inputRef.current?.focus() }
+    : { activeOpacity: (onPress && !editable) ? 0.7 : 1, onPress: !editable ? onPress : undefined };
+  // end
 
   return (
     <Container
-      activeOpacity={(onPress && !editable) ? 0.7 : 1}
-      onPress={!editable ? onPress : undefined}
+      {...containerProps}
       style={[fi.container, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg }, active && fi.activeContainer, multiline && fi.multiline]}
     >
       <View style={[fi.labelContainer, { backgroundColor: theme.card }]}>
@@ -97,6 +104,7 @@ const FloatingInput = ({ label, value, onPress, icon, active, multiline, onChang
       </View>
       {multiline ? (
         <TextInput
+          ref={inputRef}
           style={[fi.inputArea, { color: theme.text }]}
           value={value}
           onChangeText={onChangeText}
@@ -109,6 +117,7 @@ const FloatingInput = ({ label, value, onPress, icon, active, multiline, onChang
         <View style={fi.row}>
           {editable ? (
             <TextInput
+              ref={inputRef}
               style={[fi.singleInput, { color: theme.text }]}
               value={value}
               onChangeText={onChangeText}

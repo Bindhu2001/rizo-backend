@@ -3,7 +3,7 @@ import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import {
   View, StyleSheet, TouchableOpacity,
   Image, ActivityIndicator, BackHandler, Switch, Linking,
-  Platform,
+  Platform, Pressable,
 } from 'react-native';
 import * as Sharing from 'expo-sharing';
 import { Text, TextInput, iconColor, tintBg } from '../components/AppText';
@@ -268,6 +268,7 @@ const ProfileScreen = ({ navigation, route }) => {
   const [showNewPwd, setShowNewPwd] = useState(false);
   const [showConfirmPwd, setShowConfirmPwd] = useState(false);
   const confirmPwdRef = useRef(null);
+  const newPwdRef = useRef(null);
   const [resetLoading, setResetLoading] = useState(false);
 
   useEffect(() => {
@@ -629,9 +630,11 @@ const ProfileScreen = ({ navigation, route }) => {
         <ScrollView contentContainerStyle={[s.formScroll, { paddingBottom: scrollBottom }]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View style={[s.fieldCard, { backgroundColor: theme.card, paddingVertical: moderateScale(20) }]}>
             <Text style={[s.pwdLabel, { color: theme.textMuted }]}>New Password *</Text>
-            <View style={[s.pwdInputWrap, { borderColor: theme.divider, backgroundColor: theme.bg }]}>
+            {/* edited by Bindhu 15-12-2026 (issue 13): a tap anywhere in the box opens the keyboard, not only on the text line */}
+            <Pressable accessible={false} onPress={() => newPwdRef.current?.focus()} style={[s.pwdInputWrap, { borderColor: theme.divider, backgroundColor: theme.bg }]}>
               <Lock color={theme.textMuted} size={18} style={{ marginRight: 8 }} />
               <TextInput
+                ref={newPwdRef}
                 style={[s.pwdInput, { color: theme.text }]}
                 placeholder="Enter new password"
                 placeholderTextColor={theme.textMuted}
@@ -650,10 +653,10 @@ const ProfileScreen = ({ navigation, route }) => {
                   ? <EyeOff color={theme.textMuted} size={18} />
                   : <Eye color={theme.textMuted} size={18} />}
               </TouchableOpacity>
-            </View>
+            </Pressable>
 
             <Text style={[s.pwdLabel, { color: theme.textMuted, marginTop: moderateScale(16) }]}>Confirm Password *</Text>
-            <View style={[s.pwdInputWrap, { borderColor: theme.divider, backgroundColor: theme.bg }]}>
+            <Pressable accessible={false} onPress={() => confirmPwdRef.current?.focus()} style={[s.pwdInputWrap, { borderColor: theme.divider, backgroundColor: theme.bg }]}>
               <Lock color={theme.textMuted} size={18} style={{ marginRight: 8 }} />
               <TextInput
                 ref={confirmPwdRef}
@@ -674,7 +677,7 @@ const ProfileScreen = ({ navigation, route }) => {
                   ? <EyeOff color={theme.textMuted} size={18} />
                   : <Eye color={theme.textMuted} size={18} />}
               </TouchableOpacity>
-            </View>
+            </Pressable>
 
             <TouchableOpacity
               style={[s.resetBtn, resetLoading && { opacity: 0.7 }]}

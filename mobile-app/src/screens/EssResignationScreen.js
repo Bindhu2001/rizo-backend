@@ -174,7 +174,9 @@ const EssResignationScreen = ({ navigation, route }) => {
                 ['Applied Date', fmtDate(r.applied_date)],
                 ['Reason for Resignation', r.Reason],
                 ['Last Working Date', fmtDate(r.Last_workingday)],
-                ['Approved Last Working Date', fmtDate(r.last_approved_working_date)],
+                // edited by Bindhu 15-12-2026: HR hasn't acted on it yet — no approved date yet (it only held the
+                // requested date, which looked approved)
+                ['Approved Last Working Date', Number(r.awaiting_approval) === 1 ? 'Waiting for approval' : fmtDate(r.last_approved_working_date)],
                 ['Contact Number', r.contact_no || '—'],
                 r.Reason_Desc ? ['Reason Description', r.Reason_Desc] : null,
                 r.Comments_to_manager ? ['Comments To Manager', r.Comments_to_manager] : null,

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, TouchableOpacity, StyleSheet, ActivityIndicator, StatusBar, Platform } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, ActivityIndicator, StatusBar, Platform, Pressable } from 'react-native';
 import { Text, TextInput } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -32,6 +32,13 @@ const serverMessage = (e) => (e?.response
   ? (e.response.data?.message || e.response.data?.error || 'Something went wrong on the server. Please try again in a few minutes.')
   : NETWORK);
 
+// edited by Bindhu 15-12-2026 (issue 13): a field box — a tap anywhere in it opens the keyboard, not only on the
+// text line (field = the TextInput's ref)
+const FieldBox = ({ field, style, children }) => (
+  <Pressable accessible={false} onPress={() => field.current?.focus()} style={style}>{children}</Pressable>
+);
+// end
+
 const ForgotPasswordScreen = ({ navigation, route }) => {
   const theme = useTheme();
   const [step, setStep] = useState(1);
@@ -61,6 +68,8 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
   const [alertCfg, setAlertCfg] = useState(null);
   const passwordRef = useRef(null);
   const confirmRef = useRef(null);
+  const loginRef = useRef(null);
+  const codeRef = useRef(null);
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
 
   useEffect(() => {
@@ -146,9 +155,10 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
             {step === 1 ? (
               <>
                 <Text style={[s.sub, { color: theme.textLight }]}>Enter your User ID or email. We'll email a 6-digit code to the email registered on your account.</Text>
-                <View style={box}>
+                <FieldBox field={loginRef} style={box}>
                   <Mail color={theme.textMuted} size={20} />
                   <TextInput
+                    ref={loginRef}
                     style={input}
                     placeholder="User ID or Email"
                     value={login}
@@ -161,7 +171,7 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
                     onSubmitEditing={sendCode}
                     placeholderTextColor={theme.textMuted}
                   />
-                </View>
+                </FieldBox>
                 <TouchableOpacity style={[s.btn, busy && { opacity: 0.8 }]} onPress={sendCode} disabled={busy}>
                   {busy ? <ActivityIndicator color="#FFF" /> : <Text style={s.btnText}>SEND CODE</Text>}
                 </TouchableOpacity>
@@ -171,9 +181,10 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
                 <Text style={[s.sub, { color: theme.textLight }]}>
                   Enter the code we sent to <Text style={{ fontWeight: '800', color: theme.text }}>{emailHint || 'your email'}</Text>, then choose a new password.
                 </Text>
-                <View style={box}>
+                <FieldBox field={codeRef} style={box}>
                   <KeyRound color={theme.textMuted} size={20} />
                   <TextInput
+                    ref={codeRef}
                     style={[input, !!code && s.codeInput]}
                     placeholder="6-digit code"
                     value={code}
@@ -187,14 +198,14 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
                     onSubmitEditing={() => passwordRef.current?.focus()}
                     placeholderTextColor={theme.textMuted}
                   />
-                </View>
+                </FieldBox>
                 {!!codeError && <Text style={s.fieldError}>{codeError}</Text>}
                 {!!expiresAt && (
                   <Text style={[s.expiry, { color: expired || secondsLeft < 60 ? '#DC2626' : theme.textMuted }]}>
                     {expired ? 'Code expired. Tap Resend code.' : `Code expires in ${timeLeft}`}
                   </Text>
                 )}
-                <View style={box}>
+                <FieldBox field={passwordRef} style={box}>
                   <Lock color={theme.textMuted} size={20} />
                   <TextInput
                     ref={passwordRef}
@@ -216,7 +227,7 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
                   <TouchableOpacity onPress={() => setShowPassword((v) => !v)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}>
                     {showPassword ? <EyeOff color={theme.textMuted} size={20} /> : <Eye color={theme.textMuted} size={20} />}
                   </TouchableOpacity>
-                </View>
+                </FieldBox>
                 {/* The website's list: ✓ green when met, ✕ red once Reset was tapped, ○ grey before */}
                 <View style={s.checks}>
                   {STRONG_PASSWORD_CHECKS.map((c) => {
@@ -229,7 +240,7 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
                     );
                   })}
                 </View>
-                <View style={box}>
+                <FieldBox field={confirmRef} style={box}>
                   <Lock color={theme.textMuted} size={20} />
                   <TextInput
                     ref={confirmRef}
@@ -245,7 +256,7 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
                     onSubmitEditing={resetPassword}
                     placeholderTextColor={theme.textMuted}
                   />
-                </View>
+                </FieldBox>
                 {!!confirmError && <Text style={s.fieldError}>{confirmError}</Text>}
                 <TouchableOpacity style={[s.btn, busy && { opacity: 0.8 }]} onPress={resetPassword} disabled={busy}>
                   {busy ? <ActivityIndicator color="#FFF" /> : <Text style={s.btnText}>RESET PASSWORD</Text>}
@@ -280,7 +291,8 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', height: moderateScale(60),
     borderRadius: moderateScale(15), paddingHorizontal: moderateScale(20), marginBottom: moderateScale(16), borderWidth: 1,
   },
-  input: { flex: 1, marginLeft: moderateScale(12), fontSize: moderateScale(16), fontWeight: '700' },
+  // alignSelf stretch: the field fills the box's height, so a tap above / below the text lands on it (issue 13)
+  input: { flex: 1, alignSelf: 'stretch', marginLeft: moderateScale(12), fontSize: moderateScale(16), fontWeight: '700' },
   codeInput: { letterSpacing: 6 },
   checks: { marginTop: -moderateScale(8), marginBottom: moderateScale(16), marginLeft: moderateScale(6) },
   checkItem: { fontSize: moderateScale(12.5), lineHeight: moderateScale(19), fontWeight: '600' },

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, TouchableOpacity, StyleSheet,
-  ActivityIndicator, Image, StatusBar, Platform
+  ActivityIndicator, Image, StatusBar, Platform, Pressable
 } from 'react-native';
 import { Text, TextInput } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
@@ -54,6 +54,7 @@ const LoginScreen = ({ navigation, route }) => {
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
 
   const passwordRef = useRef(null);
+  const userIdRef = useRef(null);
 
   const handleLogin = async () => {
     if (!userId || !password) {
@@ -158,26 +159,38 @@ const LoginScreen = ({ navigation, route }) => {
             </View>
 
             {/* INPUT FIELDS */}
+            {/* edited by Bindhu 15-12-2026 (issue 13): a tap anywhere in a field box opens the keyboard, not only on
+                the placeholder line — the box focuses its field and the field fills the box's height. On the iPhone the
+                Password AutoFill hints are off (a tap there showed only the cursor, no keyboard). */}
             <View style={styles.inputGroup}>
-              <View style={[styles.inputBox, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}>
+              <Pressable
+                accessible={false}
+                onPress={() => userIdRef.current?.focus()}
+                style={[styles.inputBox, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
+              >
                 <Mail color={theme.textMuted} size={20} />
                 <TextInput
+                  ref={userIdRef}
                   style={[styles.input, { color: theme.text }]}
                   placeholder="Email/User ID"
                   value={userId}
                   onChangeText={setUserId}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  autoComplete="username"
-                  textContentType="username"
+                  autoComplete={Platform.OS === 'ios' ? 'off' : 'username'}
+                  textContentType="none"
                   returnKeyType="next"
                   blurOnSubmit={false}
                   onSubmitEditing={() => passwordRef.current?.focus()}
                   placeholderTextColor={theme.textMuted}
                 />
-              </View>
+              </Pressable>
 
-              <View style={[styles.inputBox, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}>
+              <Pressable
+                accessible={false}
+                onPress={() => passwordRef.current?.focus()}
+                style={[styles.inputBox, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
+              >
                 <Lock color={theme.textMuted} size={20} />
                 <TextInput
                   style={[styles.input, { color: theme.text }]}
@@ -188,8 +201,8 @@ const LoginScreen = ({ navigation, route }) => {
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  autoComplete="password"
-                  textContentType="password"
+                  autoComplete={Platform.OS === 'ios' ? 'off' : 'password'}
+                  textContentType="none"
                   returnKeyType="go"
                   onSubmitEditing={handleLogin}
                   placeholderTextColor={theme.textMuted}
@@ -205,7 +218,7 @@ const LoginScreen = ({ navigation, route }) => {
                     <Eye color={theme.textMuted} size={20} />
                   )}
                 </TouchableOpacity>
-              </View>
+              </Pressable>
               {/* Code to the registered email + new password, all in the app (ForgotPasswordScreen) */}
               <TouchableOpacity
                 style={styles.forgotLink}
@@ -269,7 +282,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#F9FAFB', borderRadius: moderateScale(15), paddingHorizontal: moderateScale(20),
     marginBottom: moderateScale(16), borderWidth: 1, borderColor: '#F1F5F9'
   },
-  input: { flex: 1, marginLeft: moderateScale(12), fontSize: moderateScale(16), fontWeight: '700', color: '#000' },
+  // alignSelf stretch: the field fills the box's height, so a tap above / below the text lands on it (issue 13)
+  input: { flex: 1, alignSelf: 'stretch', marginLeft: moderateScale(12), fontSize: moderateScale(16), fontWeight: '700', color: '#000' },
 
   loginBtn: {
     width: '100%', height: moderateScale(60), backgroundColor: COLORS.primaryDeep || '#4A148C', borderRadius: moderateScale(30),
