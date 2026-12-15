@@ -28,6 +28,7 @@ import { API_ENDPOINTS, IMAGE_ROOT, REVAMP_ORIGIN } from '../constants/Config';
 import { ExpenseAttachmentApi, isWebsiteUpload, attachmentCacheName } from '../services/RevampApi';
 import NotificationManager from '../services/NotificationManager';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 import { useWorkPeriod, dateLimits } from '../services/WorkPeriod';
 
@@ -276,6 +277,8 @@ const ExpenseScreen = ({ navigation, route }) => {
     setBillRead(null);
   };
 
+  // iPhone swipe-back: Apply Expense / success go back to the Expense list, as Android's back button below
+  useSwipeBackToMainView(view === 'APPLY' || view === 'SUCCESS', () => setView('LIST'));
   useEffect(() => {
     const onBack = () => {
       if (view === 'APPLY' || view === 'SUCCESS') { setView('LIST'); return true; }

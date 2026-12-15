@@ -21,24 +21,31 @@ import { format } from 'date-fns';
 import NotificationManager from '../services/NotificationManager';
 import { useFocusEffect } from '@react-navigation/native';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import { useWorkPeriod, calendarPeriod, monthOptions, currentPeriodMonth, outsidePeriod } from '../services/WorkPeriod';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 
-const formatPunchTime = (isoOrFull) => {
+// With seconds, "09:15:42 AM" (user 2026-12-15) — punch and requested times. withSeconds false: the Enter Time field,
+// whose clock picks hours and minutes only (seconds always :00).
+const formatPunchTime = (isoOrFull, withSeconds = true) => {
   if (!isoOrFull || isoOrFull === '---') return '---';
   try {
     // Plain "HH:MM" or "HH:MM:SS" (no date part) — format directly.
     if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(String(isoOrFull).trim())) {
-      const [hStr, mStr] = String(isoOrFull).trim().split(':');
+      const [hStr, mStr, sStr] = String(isoOrFull).trim().split(':');
       let h = parseInt(hStr, 10);
       const m = parseInt(mStr, 10);
+      const sec = parseInt(sStr || '0', 10) || 0;
       const ampm = h >= 12 ? 'PM' : 'AM';
       h = h % 12 || 12;
-      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+      const secPart = withSeconds ? `:${String(sec).padStart(2, '0')}` : '';
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}${secPart} ${ampm}`;
     }
     const d = new Date(isoOrFull.replace(' ', 'T'));
-    if (isNaN(d.getTime())) return isoOrFull.split(' ')[1]?.slice(0, 5) || isoOrFull;
-    return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+    if (isNaN(d.getTime())) return isoOrFull.split(' ')[1]?.slice(0, withSeconds ? 8 : 5) || isoOrFull;
+    return d.toLocaleTimeString('en-US', withSeconds
+      ? { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }
+      : { hour: '2-digit', minute: '2-digit', hour12: true });
   } catch (e) {
     return isoOrFull;
   }
@@ -788,6 +795,8 @@ const AttendanceRegScreen = ({ navigation, route }) => {
     }
   }, [route?.params?.initialTab]);
 
+  // iPhone swipe-back: the form / success go back to the main list, as Android's back button below
+  useSwipeBackToMainView(view === 'FORM' || view === 'SUCCESS', () => setView('MAIN'));
   useEffect(() => {
     const onBack = () => {
       if (view === 'FORM' || view === 'SUCCESS') { setView('MAIN'); return true; }
@@ -952,7 +961,7 @@ const AttendanceRegScreen = ({ navigation, route }) => {
 
               <FloatingInput
                 label="Enter Time *"
-                value={formatPunchTime(logTime)}
+                value={formatPunchTime(logTime, false)}
                 onPress={() => setShowTimePicker(true)}
                 editable={false}
                 icon={<ClockIcon />}

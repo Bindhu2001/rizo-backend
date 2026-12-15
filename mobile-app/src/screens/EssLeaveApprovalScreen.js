@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, StyleSheet, FlatList, RefreshControl } from 'react-native';
-import { Text } from '../components/AppText';
+import { Text, badgeBg } from '../components/AppText';
 import { useFocusEffect } from '@react-navigation/native';
 import { moderateScale } from '../components/Theme';
 import { useTheme } from '../components/ThemeContext';
@@ -161,7 +161,14 @@ const EssLeaveApprovalScreen = ({ navigation, route }) => {
           row.LEAVESTATUS === 'Rejected' && row.rejected_date ? ['Rejected On', fmtDate(row.rejected_date)] : null,
           row.LEAVESTATUS === 'Rejected' && row.REMARKS ? ['Rejection Remarks', row.REMARKS] : null,
         ]} />
-        {tab === 'pending' && state.kind === 'pending' && !viewOnly && (
+        {/* A cancellation request whose month's attendance is already verified can't be confirmed or turned down (the
+            server refuses both) — the website employee page's note instead of the buttons */}
+        {tab === 'pending' && state.kind === 'pending' && state.cancellation && row.isAttendanceVerified && (
+          <View style={[s.lockNote, { backgroundColor: badgeBg('#DC2626', '#FEF2F2', theme), borderColor: theme.isDark ? '#DC262655' : '#DC262633' }]}>
+            <Text onTint style={s.lockNoteText}>Leave cannot be cancelled, Attendance Verified for this Month</Text>
+          </View>
+        )}
+        {tab === 'pending' && state.kind === 'pending' && !viewOnly && !(state.cancellation && row.isAttendanceVerified) && (
           <View style={s.actions}>
             {state.cancellation ? (
               <>
@@ -234,6 +241,8 @@ const s = StyleSheet.create({
   name: { fontSize: moderateScale(14.5), fontWeight: '800' },
   sub: { fontSize: moderateScale(11.5), marginTop: 1 },
   actions: { flexDirection: 'row', gap: 8 },
+  lockNote: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 9, marginTop: 4 },
+  lockNoteText: { fontSize: moderateScale(12), fontWeight: '700', color: '#DC2626' },
   sectionLabel: { fontSize: moderateScale(11), fontWeight: '700', letterSpacing: 0.3, marginBottom: 4 },
   daysTable: { borderWidth: 1, borderRadius: 8, overflow: 'hidden' },
   dayRow: { flexDirection: 'row' },

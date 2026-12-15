@@ -20,7 +20,9 @@ import { rizoNewFor } from './CompanyFeatures';
 // source and pushes it only if it still applies — so a biometric / web punch answers it even with the app closed
 // (on the phone, only a wake-up push could cancel one, and a closed app or a device punch that never woke it
 // left "Not checked in yet" showing after a punch). The phone schedules them itself only when the server can't
-// (other companies, no push token, server not set up) — as before. The short-hours alert stays on the phone.
+// (other companies, no push token, server not set up) — as before.
+// edited by Bindhu 15-12-2026: the short-hours alert goes to the server too — sent only if no punch came after the
+// ones the phone worked its minutes out from (see the end of refreshShiftReminders).
 
 export const REMINDERS_ENABLED_KEY = 'punch_reminders_enabled';
 const SCHEDULE_CACHE_KEY = (userId) => `shift_schedule_${userId}`;
@@ -39,6 +41,11 @@ const REMINDER_OFFSET_MS = 10 * 60 * 1000;
 const WINDOW_PAD_MS = 4 * 60 * 60 * 1000;
 // A check-out before shift end may be a break — the short-hours alert waits until after the shift
 const SHORT_ALERT_DELAY_MS = 15 * 60 * 1000;
+// edited by Bindhu 15-12-2026: a short-hours alert due sooner than this the phone shows itself (the server sends
+// only ones still to come, and checks once a minute)
+const SERVER_SHORT_LEAD_MS = 60 * 1000;
+const SHORT_TITLE = '📝 Short hours today';
+// end
 const REMINDER_PREFIX = 'shift-r-';
 const SHORT_PREFIX = 'shift-short-';
 const REMIND_DAY_TYPES = new Set(['WORKING', 'HALF_DAY', 'HALF_DAY_LEAVE']);
@@ -285,6 +292,8 @@ export const refreshShiftReminders = async (userId, { forceFetch = false } = {})
     // The punch reminders still to come: { date, kind, at, title, body, onPhone }. onPhone: the phone would schedule
     // it itself (it knows enough from the punches it has); the server gets every one and checks the punches when due.
     const plan = [];
+    // Short-hours days: { date, worked, required, fireAt, stamp } — scheduled once the plan is sent (below)
+    const shortDays = [];
 
     for (const { row, w } of windows) {
       const startMs = w.start.getTime();
@@ -319,17 +328,13 @@ export const refreshShiftReminders = async (userId, { forceFetch = false } = {})
       const workedMins = checkedOut || (checkedIn && lastAnyPunch) ? workedMinutes(inWindow, row) : null;
       if (workedMins !== null && required > 0) {
         if (workedMins < required) {
-          const prev = shortState[row.date];
-          if (prev && prev.worked === workedMins) {
-            nextShortState[row.date] = prev; // already scheduled or shown for these punches
-          } else {
-            const fireAt = Math.max(now + 2000, endMs + SHORT_ALERT_DELAY_MS);
-            await Notifications.cancelScheduledNotificationAsync(shortId).catch(() => {});
-            await schedule(shortId, '📝 Short hours today',
-              `You worked ${fmtMins(workedMins)} today; ${fmtMins(required)} is required. Tap to apply for regularisation.`,
-              new Date(fireAt), { type: 'SHORT_HOURS', date: row.date });
-            nextShortState[row.date] = { worked: workedMins, fireAt };
-          }
+          // edited by Bindhu 15-12-2026: scheduled after the plan is sent — the server may send it (see below).
+          // stamp: the last punch these minutes were worked out from (local time)
+          shortDays.push({
+            date: row.date, worked: workedMins, required, fireAt: endMs + SHORT_ALERT_DELAY_MS,
+            stamp: format(last.time, 'yyyyMMddHHmmss'),
+          });
+          // end
           continue;
         }
       }
@@ -341,14 +346,51 @@ export const refreshShiftReminders = async (userId, { forceFetch = false } = {})
       }
     }
 
-    try { await AsyncStorage.setItem(SHORT_STATE_KEY(userId), JSON.stringify(nextShortState)); } catch (_) {}
+    // edited by Bindhu 15-12-2026: "Short hours today" goes to the server too (Rizo-new companies), as
+    // short-<last punch yyyyMMddHHmmss>. When due, the server sends it only if no punch came after that one — a
+    // biometric / web punch back from a break, with the app closed, used to leave the old figure to show. One due
+    // within a minute (the phone only now learned of the short day) the phone shows itself: its punches are fresh.
+    const shortText = (s) => `You worked ${fmtMins(s.worked)} today; ${fmtMins(s.required)} is required. Tap to apply for regularisation.`;
+    const laterShorts = shortDays.filter((s) => s.fireAt > now + SERVER_SHORT_LEAD_MS);
+    for (const s of laterShorts) {
+      plan.push({ date: s.date, kind: `short-${s.stamp}`, at: s.fireAt, title: SHORT_TITLE, body: shortText(s), onPhone: false });
+    }
+    // end
 
     // The server sends them (Rizo-new companies); otherwise the phone schedules the ones it knows apply, as before
-    if (!(await sendServerPlan(userId, plan))) {
+    const serverSends = await sendServerPlan(userId, plan);
+    if (!serverSends) {
       for (const p of plan) {
         if (p.onPhone) await schedule(`${REMINDER_PREFIX}${p.date}-${p.kind}`, p.title, p.body, new Date(p.at), { type: 'SHIFT_REMINDER' });
       }
     }
+
+    // edited by Bindhu 15-12-2026: the short-hours alerts — on the phone as before, unless the server sends it
+    const shortOnPhone = async (s) => {
+      const shortId = `${SHORT_PREFIX}${s.date}`;
+      const prev = shortState[s.date];
+      // Already scheduled or shown for these punches — but one the server was to send, still to come, is the phone's
+      // to schedule now (the server no longer has it)
+      if (prev && prev.worked === s.worked && !(prev.server && prev.fireAt > now)) {
+        nextShortState[s.date] = prev;
+        return;
+      }
+      const fireAt = Math.max(now + 2000, s.fireAt);
+      await Notifications.cancelScheduledNotificationAsync(shortId).catch(() => {});
+      await schedule(shortId, SHORT_TITLE, shortText(s), new Date(fireAt), { type: 'SHORT_HOURS', date: s.date });
+      nextShortState[s.date] = { worked: s.worked, fireAt };
+    };
+    for (const s of shortDays) {
+      if (serverSends && laterShorts.includes(s)) {
+        // The server sends it: a copy this phone scheduled earlier goes
+        await Notifications.cancelScheduledNotificationAsync(`${SHORT_PREFIX}${s.date}`).catch(() => {});
+        nextShortState[s.date] = { worked: s.worked, fireAt: s.fireAt, server: true };
+      } else {
+        await shortOnPhone(s);
+      }
+    }
+    try { await AsyncStorage.setItem(SHORT_STATE_KEY(userId), JSON.stringify(nextShortState)); } catch (_) {}
+    // end
   } catch (e) {
     console.log('[ShiftReminders] refresh failed', e?.message);
   }

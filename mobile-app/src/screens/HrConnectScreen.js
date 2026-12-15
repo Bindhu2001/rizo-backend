@@ -17,6 +17,7 @@ import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the focused field above the keyboard
 import { useFooterPadding } from '../components/KeyboardDoneBar';
 import { useTheme } from '../components/ThemeContext';
+import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import { HrQueriesApi, apiErrorMessage, loadFailureAlertUnlessOffline } from '../services/RevampApi';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
@@ -210,6 +211,8 @@ const HrConnectScreen = ({ navigation, route }) => {
 
   const openThread = (id, initial) => navigation.navigate('HrQueryThread', { user, id, initial });
 
+  // iPhone swipe-back on the new-conversation form returns to the list too, as Android's back below
+  useSwipeBackToMainView(view === 'new', () => setView('list'));
   // Android back on the new-conversation form returns to the list, as its back arrow does
   useEffect(() => {
     if (view !== 'new') return undefined;

@@ -11,6 +11,7 @@ import { format, parse } from 'date-fns';
 import CustomAlert from '../components/CustomAlert';
 import { moderateScale, SHADOWS } from '../components/Theme';
 import { useTheme } from '../components/ThemeContext';
+import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import { AnnouncementsApi, apiErrorMessage, loadFailureAlertUnlessOffline } from '../services/RevampApi';
 
 // Profile → Announcements: the company announcements addressed to this employee, the same list
@@ -92,6 +93,8 @@ const AnnouncementsScreen = ({ navigation, route }) => {
     })();
   }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // iPhone swipe-back closes the open announcement too, as Android's back button below
+  useSwipeBackToMainView(!!open, () => setOpen(null));
   // Android back button closes the open announcement before leaving the screen
   useEffect(() => {
     if (!open) return undefined;

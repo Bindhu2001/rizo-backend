@@ -196,8 +196,13 @@ const id = route?.params?.id;
     const prev = items[index - 1];
     const next = items[index + 1];
     const newDay = !prev || dayDiff(prev.created_date) !== dayDiff(item.created_date);
-    const firstOfGroup = newDay || prev.sender_type !== item.sender_type;
-    const lastOfGroup = !next || next.sender_type !== item.sender_type || dayDiff(next.created_date) !== dayDiff(item.created_date);
+    // edited by Bindhu 15-12-2026: a different HR person (Admin / Name (Designation)) starts a new group, so each
+    // HR reply shows who sent it
+    const sameSender = (a, b) => a.sender_type === b.sender_type
+      && (a.sender_type !== 'admin' || (a.sender_name || '') === (b.sender_name || ''));
+    const firstOfGroup = newDay || !sameSender(prev, item);
+    const lastOfGroup = !next || !sameSender(next, item) || dayDiff(next.created_date) !== dayDiff(item.created_date);
+    // end
     const isPending = !!item.key && !item.failed;
 
     const bubble = (

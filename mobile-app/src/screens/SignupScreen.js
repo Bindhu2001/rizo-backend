@@ -18,6 +18,7 @@ import KeyboardDoneBar, { doneBarId, useKeyboardVisible } from '../components/Ke
 import SignupExtraDetails, { EMPTY_SIGNUP_DETAILS, documentPayload, signupRows } from '../components/SignupExtraDetails';
 import SignupScan from '../components/SignupScan';
 import { useTheme } from '../components/ThemeContext';
+import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import { API_ENDPOINTS } from '../constants/Config';
 import { setSignupCompany, isSignupRizoNew } from '../services/SignupScan';
 
@@ -206,6 +207,8 @@ const SignupScreen = ({ navigation }) => {
   const cardBottomPad = keyboardOpen ? 0 : insets.bottom;
   const [step, setStep] = useState(0);
 
+  // iPhone swipe-back: a later step goes back one step (keeping what was typed), as Android's back button below
+  useSwipeBackToMainView(step > 0, () => prevStep());
   useEffect(() => {
     const onBack = () => {
       if (step > 0) { prevStep(); return true; }

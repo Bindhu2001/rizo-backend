@@ -278,7 +278,15 @@ function AppContent() {
       >
         <Stack.Navigator
           initialRouteName="Splash"
-          screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.bg } }}
+          // Every page slides in from the right and Back slides it out to the right, the same on Android and iOS
+          // (user 2026-12-15; Android used to zoom). ios_from_right is the iPhone's own push (unchanged there, swipe-back
+          // kept) and the same slide on Android. The offline screen's Back to Home marks the page it closes with
+          // homeFromRight (components/OfflineBanner.js): that page then leaves to the left and Home comes in from the right.
+          screenOptions={({ route }) => ({
+            headerShown: false,
+            contentStyle: { backgroundColor: theme.bg },
+            animation: route.params?.homeFromRight ? 'ios_from_left' : 'ios_from_right',
+          })}
         >
           <Stack.Screen name="Splash" component={SplashScreen} />
           <Stack.Screen name="Welcome" component={WelcomeScreen} />

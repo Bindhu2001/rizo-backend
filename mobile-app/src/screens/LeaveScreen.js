@@ -27,6 +27,7 @@ import { pickPhotoAttachment, takePhotoAttachment, MAX_ATTACHMENT_BYTES } from '
 import { API_ENDPOINTS, IMAGE_ROOT } from '../constants/Config';
 import { FilterBar, ALL, valueFilterOptions, monthOf, rangeInMonth, fmtMonth } from '../components/EssUi';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
+import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 import { useWorkPeriod, dateLimits } from '../services/WorkPeriod';
 
@@ -68,6 +69,8 @@ const statusColor = (s) => {
   if (norm === 'rejected' || norm === 'r' || norm === 'cancelledbyadmin') return STATUS_COLORS.Rejected;
   if (norm === 'authorised' || norm === 'authorized') return STATUS_COLORS.Authorised;
   if (norm === 'cancelled' || norm === 'canceled') return STATUS_COLORS.Cancelled;
+  // A cancellation confirmed through the website's rules (the new-server approval screen) ends on these
+  if (norm === 'cancellation authorized' || norm === 'cancellation approved') return STATUS_COLORS.Cancelled;
   return { bg: '#F3F4F6', text: '#6B7280', side: '#9CA3AF' };
 };
 
@@ -81,7 +84,22 @@ const statusLabel = (s) => {
   if (norm === 'cancelled' || norm === 'canceled') return 'Cancelled';
   if (norm === 'cancellationofauthorized') return 'Cancel Requested';
   if (norm === 'cancellationofapproved') return 'Cancel Requested';
+  if (norm === 'cancellation authorized' || norm === 'cancellation approved') return 'Cancelled';
   return s || '';
+};
+
+// The website's rule (web employee login, Leave request > Cancel Leave): Applied, Authorised or Approved leave can be
+// cancelled. Applied is cancelled at once; an authorised / approved one becomes a cancellation request for whoever
+// signed it off — the authoriser while only authorised, the approver once approved (PHP leave_cancel).
+const isAppliedStatus = (norm) => norm === 'applied' || norm === 'pending' || norm === 'p';
+const isAuthorisedStatus = (norm) => norm === 'authorized' || norm === 'authorised';
+const isCancellableStatus = (norm) => isAppliedStatus(norm) || isAuthorisedStatus(norm) || norm === 'approved';
+// Who reviews the cancellation of an authorised / approved leave; null = Applied (no review)
+const cancelReviewer = (item) => {
+  const norm = (item.leave_status || '').trim().toLowerCase();
+  if (norm === 'approved') return { step: 'approved', name: (item.approved_by_person || '').trim() || 'your approver' };
+  if (isAuthorisedStatus(norm)) return { step: 'authorised', name: (item.authorized_by_person || '').trim() || 'your authoriser' };
+  return null;
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -106,7 +124,10 @@ const HistoryCard = ({ item, onCancel, cancelling, userId }) => {
   const [expanded, setExpanded] = useState(false);
   const sc = statusColor(item.leave_status);
   const norm = (item.leave_status || '').trim().toLowerCase();
-  const canCancel = norm === 'applied' || norm === 'pending' || norm === 'p';
+  // Attendance verified for the leave's month (PHP leave_history attendance_verified): no Cancel, the website's note.
+  // An older server sends no flag — the button shows and the server refuses with the same words.
+  const attendanceLocked = isCancellableStatus(norm) && Number(item.attendance_verified) === 1;
+  const canCancel = isCancellableStatus(norm) && !attendanceLocked;
   const fileName = (item.file_name || '').split(',')[0].trim();
 
   // A photo opens in the app, a PDF outside it (components/ImagePreview.js)
@@ -208,11 +229,17 @@ const HistoryCard = ({ item, onCancel, cancelling, userId }) => {
             )}
             {!!fileName && viewer}
 
-            {/* Cancel Button — only for Applied / Pending */}
+            {attendanceLocked && (
+              <View style={[hc.lockNote, { backgroundColor: badgeBg('#DC2626', '#FEF2F2', theme), borderColor: theme.isDark ? '#DC262655' : '#DC262633' }]}>
+                <Text onTint style={hc.lockNoteText}>Leave cannot be cancelled, Attendance Verified for this Month</Text>
+              </View>
+            )}
+
+            {/* Cancel Button — Applied / Authorised / Approved, as on the website */}
             {canCancel && (
               <TouchableOpacity
                 style={[hc.cancelBtn, cancelling && { opacity: 0.6 }]}
-                onPress={() => onCancel?.(item.leave_id)}
+                onPress={() => onCancel?.(item)}
                 disabled={cancelling}
                 activeOpacity={0.75}
               >
@@ -271,6 +298,11 @@ const hc = StyleSheet.create({
     paddingVertical: moderateScale(10), alignItems: 'center', justifyContent: 'center',
   },
   cancelBtnText: { fontSize: moderateScale(13), fontWeight: '800', color: '#DC2626', letterSpacing: 0.5 },
+  lockNote: {
+    marginTop: moderateScale(12), borderWidth: 1, borderRadius: moderateScale(10),
+    paddingHorizontal: moderateScale(12), paddingVertical: moderateScale(9),
+  },
+  lockNoteText: { fontSize: moderateScale(12), fontWeight: '700', color: '#DC2626' },
 });
 
 // ─── File Thumbnail ───────────────────────────────────────────────────────────
@@ -509,6 +541,9 @@ const LeaveScreen = ({ navigation, route }) => {
     }
   }, [user, navigation]);
 
+  // iPhone swipe-back: Apply Leave / Leave History go back to Leaves, as Android's back button (BackHandler below)
+  useSwipeBackToMainView(view === 'APPLY' || view === 'HISTORY', () => setView('DASHBOARD'));
+
   if (!user || !user.user_id) return null;
 
   const onRefresh = async () => {
@@ -577,12 +612,18 @@ const LeaveScreen = ({ navigation, route }) => {
     finally { setLoading(false); }
   };
 
-  const handleCancelLeave = (leaveId) => {
+  const handleCancelLeave = (item) => {
     if (blockViewOnly()) return;
-    showAlert('warning', 'Cancel Leave', 'Are you sure you want to cancel this leave?', [
+    const leaveId = item.leave_id;
+    // An authorised / approved leave isn't cancelled at once: a request goes to whoever signed it off (cancelReviewer)
+    const reviewer = cancelReviewer(item);
+    const question = reviewer
+      ? `This leave is already ${reviewer.step}. A cancellation request will go to ${reviewer.name} for review.`
+      : 'Are you sure you want to cancel this leave?';
+    showAlert('warning', 'Cancel Leave', question, [
       { text: 'No', style: 'cancel' },
       {
-        text: 'Yes, Cancel', style: 'destructive', onPress: async () => {
+        text: reviewer ? 'Send Request' : 'Yes, Cancel', style: 'destructive', onPress: async () => {
           setCancellingId(leaveId);
           // Defer the result alert past the confirmation modal's close animation —
           // a fast failure response (e.g. attendance-verified, a single COUNT(*))
@@ -591,7 +632,8 @@ const LeaveScreen = ({ navigation, route }) => {
           try {
             const res = await axios.post(API_ENDPOINTS.LEAVE_CANCEL, { user_id: user.user_id, leave_id: String(leaveId) });
             if (res.data?.success === 1 || res.data?.success === true) {
-              showResultAlert('success', 'Cancelled', 'Your leave has been cancelled successfully.');
+              if (reviewer) showResultAlert('success', 'Request Sent', `Your cancellation request has been sent to ${reviewer.name} for review.`);
+              else showResultAlert('success', 'Cancelled', 'Your leave has been cancelled successfully.');
               fetchHistory(histFilter);
             } else {
               showResultAlert('error', 'Failed', res.data?.message || 'Could not cancel leave.');

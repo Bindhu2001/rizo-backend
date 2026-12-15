@@ -100,9 +100,20 @@ const OfflineBanner = ({ currentRoute, navigationRef, onBarVisibleChange }) => {
               // tab. Rebuilding Home (the reset below) shows its loading screen again, slow on Android.
               // merge keeps Main's { user }; the new `screen` param makes the tabs switch to Home.
               const nav = navigationRef?.current;
-              const mainOpen = nav?.getRootState?.()?.routes?.some((r) => r.name === 'Main');
+              const routes = nav?.getRootState?.()?.routes || [];
+              const mainOpen = routes.some((r) => r.name === 'Main');
               if (mainOpen) {
-                nav.dispatch(StackActions.popTo('Main', { screen: 'HomeTab' }, { merge: true }));
+                const goHome = () => nav.dispatch(StackActions.popTo('Main', { screen: 'HomeTab' }, { merge: true }));
+                const top = routes[routes.length - 1];
+                if (top && top.name !== 'Main') {
+                  // Home comes in from the right (right to left), on Android and iOS (user 2026-12-15): the page being
+                  // closed is marked homeFromRight, which App.js turns into the slide that leaves to the left. The
+                  // short wait lets that new slide reach the page before it closes.
+                  nav.dispatch({ ...CommonActions.setParams({ homeFromRight: true }), source: top.key });
+                  setTimeout(goHome, 80);
+                  return;
+                }
+                goHome(); // on a bottom tab (Requests / Approvals / Profile): switches to the Home tab
                 return;
               }
               // Home not open (should not happen after login): build it as before

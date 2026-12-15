@@ -53,6 +53,17 @@ const SECTION_META = {
     side: '#16A34A', bg: '#DCFCE7', text: '#16A34A',
     label: 'APPROVE', action: 'Approved', btnLabel: 'Approve',
   },
+  // An employee asked to cancel leave already authorised / approved (Leave > Cancel Leave): the website's review step,
+  // Confirm Cancellation / Keep Leave (PHP leave_cancellation_hierarchy_list / leave_cancellation_action)
+  cancellation: {
+    side: '#86198F', bg: '#FDF4FF', text: '#86198F',
+    label: 'CANCEL', action: null, btnLabel: 'Confirm Cancellation',
+  },
+};
+// The website's names for a waiting cancellation request
+const CANCELLATION_LABEL = {
+  CancellationOfAuthorized: 'Cancellation of Authorized',
+  CancellationOfApproved: 'Cancellation of Approved',
 };
 
 const LeaveApprovalScreen = ({ navigation, route }) => {
@@ -79,6 +90,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
   const [histFilter, setHistFilter] = useState('Authorized');
   const [showHistFilterPicker, setShowHistFilterPicker] = useState(false);
   const [cancellingId, setCancellingId] = useState(null);
+  const [decidingId, setDecidingId] = useState(null); // a cancellation request being confirmed / turned down
   const [userRoles, setUserRoles] = useState({ isAuthorizer: false, isApprover: false });
 
   const histFilterOptions = buildHistFilterOptions(userRoles);
@@ -92,15 +104,29 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
       const formData = new FormData();
       formData.append('user_id', user.user_id);
 
-      const res = await axios.post(`${API_ENDPOINTS.LEAVE_HIERARCHY}?user_id=${user.user_id}`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
-      if (res.data?.success) {
-        const { authorizer_leaves = [], approver_leaves = [] } = res.data.data || {};
+      const [res, cancelRes] = await Promise.all([
+        axios.post(`${API_ENDPOINTS.LEAVE_HIERARCHY}?user_id=${user.user_id}`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        }),
+        // Cancellation requests waiting on this person; if this call fails the other requests still show
+        axios.post(`${API_ENDPOINTS.LEAVE_CANCELLATION_LIST}?user_id=${user.user_id}`, { user_id: user.user_id }).catch(() => null),
+      ]);
+      const cd = cancelRes?.data?.success ? (cancelRes.data.data || {}) : {};
+      // Someone who is both authoriser and approver gets the same request in both lists — once is enough
+      const seenCancel = new Set();
+      const cancellations = [...(cd.authorizer_cancellations || []), ...(cd.approver_cancellations || [])]
+        .filter((l) => {
+          const id = String(l.LEAVEENTRYID);
+          if (seenCancel.has(id)) return false;
+          seenCancel.add(id);
+          return true;
+        });
+      if (res.data?.success || cancellations.length) {
+        const { authorizer_leaves = [], approver_leaves = [] } = (res.data?.success && res.data.data) || {};
 
         setUserRoles(prev => ({
-          isAuthorizer: prev.isAuthorizer || authorizer_leaves.length > 0,
-          isApprover: prev.isApprover || approver_leaves.length > 0,
+          isAuthorizer: prev.isAuthorizer || authorizer_leaves.length > 0 || (cd.authorizer_cancellations || []).length > 0,
+          isApprover: prev.isApprover || approver_leaves.length > 0 || (cd.approver_cancellations || []).length > 0,
         }));
 
         // Filter locally since API returns all months. A leave belongs to every month it covers (30 Oct – 2 Nov
@@ -112,6 +138,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
         };
         const filteredAuth = authorizer_leaves.filter(coversMonth);
         const filteredAppr = approver_leaves.filter(coversMonth);
+        const filteredCancel = cancellations.filter(coversMonth);
 
         // If a LEAVEENTRYID appears in BOTH lists it's already past authorisation —
         // drop the duplicate from the authoriser section so it only shows as Approve.
@@ -125,6 +152,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
         const built = [];
         if (filteredAuthOnly.length) built.push({ key: 'authorizer', title: 'Authorise Requests', data: filteredAuthOnly });
         if (filteredAppr.length) built.push({ key: 'approver', title: 'Approve Requests', data: filteredAppr });
+        if (filteredCancel.length) built.push({ key: 'cancellation', title: 'Cancellation Requests', data: filteredCancel });
         setSections(built);
       } else {
         setSections([]);
@@ -139,35 +167,11 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
 
   const handleCancelLeave = (item) => {
     const leaveId = item.LEAVEENTRYID || item.leave_id || item.LEAVEID;
-    // Cancel must be done on behalf of the employee who APPLIED for the leave,
-    // not the logged-in approver. The API expects a company-prefixed id
-    // (e.g. "GLET101333"). Try every common field name; if we only get the
-    // numeric portion, prefix it with the logged-in user's company code.
-    const direct =
-      item.USER_ID || item.user_id || item.USERID || item.userid ||
-      item.EMPLOYEE_USER_ID || item.employee_user_id ||
-      item.EMPLOYEE_USERID || item.employee_userid;
-    const numeric =
-      item.employee_id || item.EMPLOYEE_ID || item.emp_id || item.EMP_ID ||
-      item.EMP_CODE || item.emp_code || item.EMP_fkey;
-    const prefixMatch = String(user.user_id || '').match(/^([A-Za-z]+)/);
-    const companyPrefix = prefixMatch ? prefixMatch[1] : '';
-
-    let empUserId = null;
-    if (direct && /^[A-Za-z]+\d+$/.test(String(direct).trim())) {
-      // Already in "GLET101333" form
-      empUserId = String(direct).trim();
-    } else if (direct) {
-      // direct was numeric — combine with company prefix if missing
-      const v = String(direct).trim();
-      empUserId = companyPrefix && /^\d+$/.test(v) ? `${companyPrefix}${v}` : v;
-    } else if (numeric) {
-      const v = String(numeric).trim();
-      empUserId = companyPrefix && /^\d+$/.test(v) ? `${companyPrefix}${v}` : v;
-    }
-
-    if (!leaveId || !empUserId) {
-      showAlert('error', 'Error', 'Cannot cancel: employee ID not found in this record.');
+    // edited by Bindhu 15-12-2026: sent with the approver's own login — the server lets the leave's own employee or its
+    // authoriser / approver cancel (PHP leave_cancel). It used to guess the employee's login from the record, which
+    // gave a wrong ID (company code + internal number).
+    if (!leaveId) {
+      showAlert('error', 'Error', 'Cannot cancel: leave not found in this record.');
       return;
     }
     showAlert('warning', 'Cancel Leave', `Cancel the approved leave for ${item.employee_name || 'this employee'}?`, [
@@ -180,10 +184,13 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
           // can otherwise fire before it's done closing and silently fail to show.
           const showResultAlert = (...args) => setTimeout(() => showAlert(...args), 300);
           try {
-            const res = await axios.post(API_ENDPOINTS.LEAVE_CANCEL, { user_id: empUserId, leave_id: String(leaveId) });
+            const res = await axios.post(API_ENDPOINTS.LEAVE_CANCEL, { user_id: user.user_id, leave_id: String(leaveId) });
             if (res.data?.success === 1 || res.data?.success === true) {
-              showResultAlert('success', 'Cancelled', 'Leave has been cancelled successfully.');
+              // An authorised / approved leave isn't cancelled at once: it becomes a cancellation request, which its
+              // authoriser / approver confirms under Pending > Cancellation Requests
+              showResultAlert('success', 'Request Made', 'A cancellation request has been made for this leave. It is confirmed under Pending › Cancellation Requests.');
               fetchHistory(currentMonthStr, histFilter);
+              fetchData(currentMonthStr);
             } else {
               showResultAlert('error', 'Failed', res.data?.message || 'Could not cancel leave.');
             }
@@ -195,6 +202,49 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
         }
       },
     ]);
+  };
+
+  // A cancellation request, as the website's review step: Confirm Cancellation cancels the leave and gives the days
+  // back; Keep Leave leaves it Authorized / Approved and turns the request down. No remarks, as on the website.
+  const handleCancellationDecision = (item, confirm) => {
+    const leaveId = String(item.LEAVEENTRYID || item.leave_id || '');
+    const name = (item.employee_name || '').trim() || 'this employee';
+    showAlert('warning', confirm ? 'Confirm Leave Cancellation' : 'Reject Leave Cancellation',
+      confirm
+        ? `Cancel the leave of ${name}? This cancels the leave and restores the employee’s leave balance.`
+        : `Keep the leave of ${name}? This keeps the leave active as-is and dismisses the cancellation request.`,
+      [
+        { text: 'Back', style: 'cancel' },
+        {
+          text: confirm ? 'Confirm Cancellation' : 'Keep Leave', style: confirm ? 'destructive' : 'default', onPress: async () => {
+            setDecidingId(leaveId);
+            // after the confirmation box has closed (see handleCancelLeave)
+            const showResultAlert = (...args) => setTimeout(() => showAlert(...args), 300);
+            try {
+              const formData = new FormData();
+              formData.append('user_id', user.user_id);
+              formData.append('leave_id', leaveId);
+              formData.append('action', confirm ? 'Approved' : 'Rejected');
+              formData.append('remarks', '');
+              const res = await axios.post(`${API_ENDPOINTS.LEAVE_CANCELLATION_ACTION}?user_id=${user.user_id}`, formData, {
+                headers: { 'Content-Type': 'multipart/form-data' }
+              });
+              if (res.data?.success) {
+                showResultAlert('success', 'Done', confirm
+                  ? 'The leave has been cancelled and the leave balance restored.'
+                  : 'The leave stays as it was. The cancellation request was turned down.');
+                fetchData(currentMonthStr);
+              } else {
+                showResultAlert('error', 'Notice', res.data?.message || 'Action failed.');
+              }
+            } catch (e) {
+              showResultAlert('error', 'Error', 'Failed to process request.');
+            } finally {
+              setDecidingId(null);
+            }
+          },
+        },
+      ]);
   };
 
   const fetchHistory = async (month, filter) => {
@@ -346,7 +396,33 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
             <Text style={[s.reasonText, { color: theme.textLight }]}>{(item.reason || item.Reason || '').trim() || 'No reason provided'}</Text>
           </View>
 
-          {/* Buttons */}
+          {section.key === 'cancellation' ? (
+            <>
+              <Text style={[s.cancelAsk, { color: iconOnTint(meta.text, theme) }]}>
+                {CANCELLATION_LABEL[item.LEAVESTATUS] || 'Cancellation request'} — the employee asked to cancel this leave
+              </Text>
+              <View style={s.actions}>
+                <TouchableOpacity
+                  style={[s.actionBtn, s.rejectBtn, theme.isDark && { backgroundColor: tintBg('#EF4444', theme), borderColor: tintBorder('#EF4444', theme) }]}
+                  onPress={() => handleCancellationDecision(item, false)}
+                  disabled={decidingId === String(item.LEAVEENTRYID)}
+                >
+                  <XCircle size={18} color={iconOnTint('#EF4444', theme)} />
+                  <Text onTint style={s.rejectBtnText}>Keep Leave</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[s.actionBtn, { backgroundColor: badgeBg(meta.text, meta.bg, theme), borderColor: tintBorder(meta.text, theme, meta.side + '55'), borderWidth: 1 }]}
+                  onPress={() => handleCancellationDecision(item, true)}
+                  disabled={decidingId === String(item.LEAVEENTRYID)}
+                >
+                  {decidingId === String(item.LEAVEENTRYID)
+                    ? <ActivityIndicator size="small" color={iconOnTint(meta.text, theme)} />
+                    : <CheckCircle size={18} color={iconOnTint(meta.text, theme)} />}
+                  <Text onTint style={[s.approveBtnText, { color: meta.text }]} numberOfLines={1} adjustsFontSizeToFit>{meta.btnLabel}</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          ) : (
           <View style={s.actions}>
             <TouchableOpacity
               style={[s.actionBtn, s.rejectBtn, theme.isDark && { backgroundColor: tintBg('#EF4444', theme), borderColor: tintBorder('#EF4444', theme) }]}
@@ -367,6 +443,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
               <Text onPurple style={[s.approveBtnText, { color: meta.text }]}>{meta.btnLabel}</Text>
             </TouchableOpacity>
           </View>
+          )}
         </View>
       </View>
     );
@@ -657,6 +734,7 @@ const s = StyleSheet.create({
   reasonText: { fontSize: moderateScale(12), color: '#6B7280', flex: 1, fontStyle: 'italic' },
 
   actions: { flexDirection: 'row', gap: moderateScale(12) },
+  cancelAsk: { fontSize: moderateScale(12), fontWeight: '700', marginBottom: moderateScale(10) },
   actionBtn: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     paddingVertical: moderateScale(12), borderRadius: moderateScale(12), gap: moderateScale(8),

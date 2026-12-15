@@ -1122,7 +1122,8 @@ const HomeScreen = ({ navigation, route }) => {
                 <View style={[styles.punchDot, { backgroundColor: '#39B54A' }]} />
                 {/* edited by Bindhu 28-11-2026: one line on every phone / font size (iOS Larger Text, Bold Text): shrinks, never wraps */}
                 <Text style={[styles.punchStatusText, { color: '#2E7D32', flexShrink: 1 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-                  {`Checked in at ${format(punchInTime, 'hh:mm a')}`}
+                  {/* with seconds (user 2026-12-15): "Checked in at 09:15:42 AM" */}
+                  {`Checked in at ${format(punchInTime, 'hh:mm:ss a')}`}
                 </Text>
               </View>
             )}
@@ -1195,7 +1196,7 @@ const HomeScreen = ({ navigation, route }) => {
                 trackHeight={SWIPE_TRACK_HEIGHT}
                 // During the minute after a punch: that punch's place (in or out); otherwise the check-in place as before
                 locationName={cooldownMs > 0 ? gapLocation : (isPunchedIn ? punchInAddress : '')}
-                punchTime={isPunchedIn && punchInTime ? format(punchInTime, 'hh:mm a') : null}
+                punchTime={isPunchedIn && punchInTime ? format(punchInTime, 'hh:mm:ss a') : null}
                 cooldownText={cooldownMs > 0 ? gapText(cooldownMs) : null}
                 onDragStart={() => setSwipeDragging(true)}
                 onDragEnd={() => setSwipeDragging(false)}

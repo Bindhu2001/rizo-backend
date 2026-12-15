@@ -7,6 +7,7 @@ import { Text, TextInput, tintBg, tintBorder, iconOnTint } from '../components/A
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import CustomAlert from '../components/CustomAlert';
 import LocationDisclosureModal from '../components/LocationDisclosureModal';
+import SlidePageModal from '../components/SlidePageModal';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, MapPin, CheckCircle, Plus, CalendarDays, History, RefreshCw, User, Phone, Target } from 'lucide-react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -24,6 +25,7 @@ import { createAddressResolver } from '../services/AddressResolver';
 import { recordAudit } from '../services/AuditTrail';
 import { verifyDeviceClock } from '../services/TimeCheck';
 import { getRecentFix, rememberFix } from '../services/PunchPrefetch';
+import { iosVisitFix } from '../services/VisitFix';
 import * as Network from 'expo-network';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
@@ -187,9 +189,10 @@ const getAddressInner = async () => {
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') return { address: 'Location permission denied', lat: 0, lng: 0 };
 
-    // A fix from the last 60 s (Splash warm-up / OS cache) skips the GPS wait
-    let loc = await getRecentFix();
-    if (!loc) {
+    // iPhone: only an accurate fix (services/VisitFix.js — the same place gave different points, user 2026-12-15).
+    // Android: a fix from the last 60 s (Splash warm-up / OS cache) skips the GPS wait, as before.
+    let loc = Platform.OS === 'ios' ? await iosVisitFix() : await getRecentFix();
+    if (!loc && Platform.OS !== 'ios') {
       try {
         // Primary attempt: high accuracy with timeout
         loc = await Promise.race([
@@ -663,15 +666,15 @@ const StartVisitScreen = ({ visible, onClose, onSave, processing }) => {
     reset();
   };
 
-  if (!visible) return null;
-
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      {/* iOS: inside a sliding Modal the SafeAreaView measures itself off-screen and reads a 0 top inset,
-          so the header sat on the clock/signal row. Take the top from the app-level insets instead. */}
+    // Slides in from the right like the other pages (components/SlidePageModal.js)
+    <SlidePageModal visible={visible} onRequestClose={onClose}>
+      {visible && (
+      // iOS: inside a Modal the SafeAreaView measures itself off-screen and reads wrong insets (the header sat on the
+      // clock/signal row), so the top and bottom gaps come from the app-level insets instead.
       <SafeAreaView
-        edges={Platform.OS === 'ios' ? ['left', 'right', 'bottom'] : undefined}
-        style={[sv.container, { backgroundColor: theme.bg }, Platform.OS === 'ios' && { paddingTop: insets.top }]}
+        edges={Platform.OS === 'ios' ? [] : undefined}
+        style={[sv.container, { backgroundColor: theme.bg }, Platform.OS === 'ios' && { paddingTop: insets.top, paddingBottom: insets.bottom }]}
       >
         <View style={[sv.headerRow, { backgroundColor: theme.bg }]}>
           <TouchableOpacity onPress={() => { reset(); onClose(); }} style={sv.backBtn}>
@@ -738,7 +741,8 @@ const StartVisitScreen = ({ visible, onClose, onSave, processing }) => {
           }}
         />
       </SafeAreaView>
-    </Modal>
+      )}
+    </SlidePageModal>
   );
 };
 const sv = StyleSheet.create({
@@ -967,17 +971,17 @@ const VisitHistoryScreen = ({ visible, user, onClose }) => {
       else groups.push({ date, items: [v] });
     });
 
-  if (!visible) return null;
-
   const isCurrentMonth = month === currentMonthKey();
   const accent = theme.isDark ? '#C4B5FD' : '#62338B';
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      {/* Same iOS top-inset fix as the Going to Meet screen */}
+    // Slides in from the right like the other pages (components/SlidePageModal.js)
+    <SlidePageModal visible={visible} onRequestClose={onClose}>
+      {visible && (
+      // Same iOS insets fix as the Going to Meet screen
       <SafeAreaView
-        edges={Platform.OS === 'ios' ? ['left', 'right', 'bottom'] : undefined}
-        style={[s.container, { backgroundColor: theme.bg }, Platform.OS === 'ios' && { paddingTop: insets.top }]}
+        edges={Platform.OS === 'ios' ? [] : undefined}
+        style={[s.container, { backgroundColor: theme.bg }, Platform.OS === 'ios' && { paddingTop: insets.top, paddingBottom: insets.bottom }]}
       >
         <View style={[s.header, { backgroundColor: theme.bg }]}>
           <TouchableOpacity onPress={onClose} style={s.backBtn}>
@@ -1043,7 +1047,8 @@ const VisitHistoryScreen = ({ visible, user, onClose }) => {
           onClose={() => setShowPicker(false)}
         />
       </SafeAreaView>
-    </Modal>
+      )}
+    </SlidePageModal>
   );
 };
 

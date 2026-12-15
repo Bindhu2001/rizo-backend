@@ -56,6 +56,9 @@ export const API_ENDPOINTS = {
   LEAVE_ACTION: `${NEWAPP_URL}/leave_action`,
   LEAVE_APPROVED_LIST: `${NEWAPP_URL}/leave_approved_already_lists`,
   LEAVE_CANCEL: `${NEWAPP_URL}/leave_cancel`,
+  // An employee's request to cancel authorised / approved leave, for the old-server Leave Approvals screen
+  LEAVE_CANCELLATION_LIST: `${NEWAPP_URL}/leave_cancellation_hierarchy_list`,
+  LEAVE_CANCELLATION_ACTION: `${NEWAPP_URL}/leave_cancellation_action`,
   CUSTOMER_VISIT_HISTORY: `${NEWAPP_URL}/customer_visit_history`,
   EXPENSE_REMOVE: `${NEWAPP_URL}/expense_remove`,
   CHECK_EMAIL_EXISTS: `${NEWAPP_URL}/checkEmailExists`,

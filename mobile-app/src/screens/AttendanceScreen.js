@@ -19,15 +19,34 @@ import { useWorkPeriod, calendarPeriod, monthOptions, currentPeriodMonth, outsid
 import { API_ENDPOINTS } from '../constants/Config';
 import { format } from 'date-fns';
 
+// With seconds, "09:15:42 AM" (user 2026-12-15) — the punch is saved to the second
 const formatPunchTime = (isoOrFull) => {
   if (!isoOrFull || isoOrFull === '---') return '---';
   try {
     const d = new Date(isoOrFull.replace(' ', 'T'));
-    if (isNaN(d.getTime())) return isoOrFull.split(' ')[1]?.slice(0, 5) || isoOrFull;
-    return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+    if (isNaN(d.getTime())) return isoOrFull.split(' ')[1]?.slice(0, 8) || isoOrFull;
+    return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
   } catch (e) {
     return isoOrFull;
   }
+};
+
+// Where a punch came from, for the line under its shift (user 2026-12-15): a biometric punch, a web check-in and an
+// admin's change have no place, so they all showed "Location Attached". The website reports' rule (rizo-revamp
+// lib/punchSource.ts), from the columns get_device_attendance already sends: C2 = how the punch was made, C3 = its
+// place / note.
+const punchSourceText = (p) => {
+  const c2 = String(p?.C2 || '').trim().toUpperCase();
+  const c3 = String(p?.C3 || '').trim();
+  if (c2 === 'MOB') return c3 || 'Mobile app'; // the app's own punch: its place, as before
+  if (c2 === 'ADMS') return 'Biometric device';
+  if (c2 === 'WEB') return 'Web login';
+  if (c2 === 'MAN') return 'Updated by admin'; // Attendance Register > Edit Punches / an admin's manual punch
+  if (c2 === 'REG') return c3 ? `Regularisation · ${c3}` : 'Regularisation';
+  if (c3 === 'Uploaded attandance') return 'Uploaded by admin';
+  if (c3) return c3; // a break off's message, an older punch's own note
+  // No mark at all: a biometric device synced the older way (it records only its device)
+  return c2 ? '' : 'Biometric device';
 };
 
 const AttendanceScreen = ({ navigation, route }) => {
@@ -223,11 +242,11 @@ const AttendanceScreen = ({ navigation, route }) => {
               <>
                 <View style={s.punchItem}>
                   <Clock size={moderateScale(13)} color={theme.textMuted} />
-                  <Text style={[s.timeValue, { color: theme.text }]} numberOfLines={1}>{punchIn} <Text style={[s.timeType, { color: theme.textMuted }]}>IN</Text></Text>
+                  <Text style={[s.timeValue, { color: theme.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{punchIn} <Text style={[s.timeType, { color: theme.textMuted }]}>IN</Text></Text>
                 </View>
                 <View style={[s.punchItem, { marginTop: moderateScale(4) }]}>
                   <Clock size={moderateScale(13)} color={theme.textMuted} />
-                  <Text style={[s.timeValue, { color: theme.text }]} numberOfLines={1}>{punchOut} <Text style={[s.timeType, { color: theme.textMuted }]}>OUT</Text></Text>
+                  <Text style={[s.timeValue, { color: theme.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{punchOut} <Text style={[s.timeType, { color: theme.textMuted }]}>OUT</Text></Text>
                 </View>
               </>
             )}
@@ -262,7 +281,7 @@ const AttendanceScreen = ({ navigation, route }) => {
                   currentDevicePunches.map((p, idx) => (
                     <View key={idx} style={[s.punchDetailRow, { backgroundColor: theme.card, borderColor: theme.border }]}>
                       <View style={[s.punchTimeBox, { borderRightColor: theme.divider }]}>
-                        <Text style={[s.punchTimeVal, { color: theme.text }]}>{formatPunchTime(p.LOGDATE)}</Text>
+                        <Text style={[s.punchTimeVal, { color: theme.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{formatPunchTime(p.LOGDATE)}</Text>
                         {/* dark theme: the brighter green / pink of the day badges (P/P, A/A) — the deep ones were dull on dark */}
                         <View style={[s.pBadge, { backgroundColor: p.C1?.toUpperCase() === 'IN' ? tintBg('#2ECC71', theme, '#E8F5E9') : tintBg('#E91E63', theme, '#FCE4EC') }]}>
                           <Text style={[s.pBadgeText, { color: p.C1?.toUpperCase() === 'IN' ? (theme.isDark ? '#2ECC71' : '#1B5E20') : (theme.isDark ? '#F06292' : '#C2185B') }]}>{p.C1?.toUpperCase()}</Text>
@@ -271,7 +290,7 @@ const AttendanceScreen = ({ navigation, route }) => {
 
                       <View style={s.punchAddressBox}>
                         <Text style={s.shiftBadgeText} numberOfLines={1}>{p.day_time_desc}</Text>
-                        <Text style={[s.addressText, { color: theme.textLight }]}>{p.C3 || 'Location Attached'}</Text>
+                        <Text style={[s.addressText, { color: theme.textLight }]}>{punchSourceText(p)}</Text>
                       </View>
                     </View>
                   ))
@@ -436,7 +455,8 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#F3F4F6'
   },
-  punchTimeBox: { width: moderateScale(85), borderRightWidth: 1, borderRightColor: '#F3F4F6', paddingRight: moderateScale(8) },
+  // wide enough for "09:15:42 AM" on one line (was 85, for "09:15 AM")
+  punchTimeBox: { width: moderateScale(100), borderRightWidth: 1, borderRightColor: '#F3F4F6', paddingRight: moderateScale(8) },
   punchTimeVal: { fontSize: moderateScale(13), fontWeight: '800', color: '#111827' },
   pBadge: { paddingHorizontal: moderateScale(6), paddingVertical: 2, borderRadius: 4, alignSelf: 'flex-start', marginTop: 4 },
   pBadgeText: { fontSize: moderateScale(10), fontWeight: '900' },

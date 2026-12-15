@@ -36,6 +36,7 @@ import { usePhotoSource, retryPhoto } from '../services/photoSource';
 import { useTheme } from '../components/ThemeContext';
 import AssetsDocuments from '../components/AssetsDocuments';
 import { ImagePreviewModal } from '../components/ImagePreview';
+import { useSwipeBackToMainView } from '../components/useSwipeBack';
 
 const PLACEHOLDER_AVATAR = require('../../assets/signup/placeholdermen.jpeg');
 
@@ -292,6 +293,8 @@ const ProfileScreen = ({ navigation, route }) => {
     return () => { if (typeof unsub === 'function') unsub(); };
   }, [navigation, user?.user_id]);
 
+  // iPhone swipe-back (Profile opened as a page): an open section returns to the menu, as Android's back below
+  useSwipeBackToMainView(!!section, () => setSection(null));
   // Android hardware back: if a section is open, return to the menu;
   // otherwise let the system/navigator handle it (closes app or pops stack).
   useEffect(() => {
