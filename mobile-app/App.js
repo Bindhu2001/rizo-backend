@@ -1,7 +1,7 @@
-import React, { useEffect, useState, createContext } from 'react';
+import React, { useEffect, useState, useContext, createContext } from 'react';
 
 export const OfflineBarContext = createContext(false);
-import { View, Text, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
+import { View, Text, ActivityIndicator, Platform, useWindowDimensions, Easing, BackHandler } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -45,7 +45,7 @@ import TermsScreen from './src/components/TermsScreen';
 import { useTermsDue, termsDueNow } from './src/services/TermsConsent';
 import { useRizoNew } from './src/services/CompanyFeatures';
 
-import OfflineBanner, { OfflineStatusContext, OfflinePageLayout } from './src/components/OfflineBanner';
+import OfflineBanner, { OfflineStatusContext, OfflinePageLayout, tabBackToHome } from './src/components/OfflineBanner';
 import { installTapRecorder } from './src/services/TapRecorder';
 import { startAuditTrail, setAuditScreen, auditSignOut } from './src/services/AuditTrail';
 import { tabBarHeight, tabBarBottomPad } from './src/components/tabBarLayout';
@@ -67,6 +67,29 @@ const Stack = createNativeStackNavigator();
 // control so the surrounding fill matches the current theme. Theme.js's
 // moderateScale/wp/hp helpers clamp to this same width so components size
 // correctly for the capped container, not the device's full width.
+
+// The app's navigation (NavigationContainer in AppContent). Here, not inside AppContent, so the bottom tabs' offline
+// box (TabNavigator) can use it too — edited by Bindhu 16-12-2026
+const navigationRef = React.createRef();
+
+// Back to Home on a tab's offline box (TabNavigator): the tab page slides out to the right and Home comes in from the
+// left, as long and as smooth as the pages' own slides (components/InnerPages.js). The slide is always set on the
+// tabs, but takes 0 ms (an instant switch, as before) unless `sliding` is on: switching it on through the options or
+// Main's params made the tab library drop the leaving page at once (tested 16-12). The duration is read when a switch
+// starts (the library copies the config then).
+const TAB_SLIDE_MS = 320;
+const tabSlideOptions = (width, sliding) => ({
+  transitionSpec: {
+    animation: 'timing',
+    config: { easing: Easing.out(Easing.cubic), get duration() { return sliding.current ? TAB_SLIDE_MS : 0; } },
+  },
+  // progress: 0 = the open tab, -1 = a tab left of it, 1 = right of it (Home is the first tab: it comes from the left)
+  sceneStyleInterpolator: ({ current }) => ({
+    sceneStyle: {
+      transform: [{ translateX: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-width, 0, width] }) }],
+    },
+  }),
+});
 
 // ─── Tab Navigator (Main App) ──────────────────────────────────────────────
 const APPROVAL_KEYS = ['approvals.leave', 'approvals.expense', 'approvals.regularisation', 'approvals.advance-loan'];
@@ -92,8 +115,47 @@ function TabNavigator({ route, navigation }) {
   const hideApprovals = rizoNew && menusKnown(menus) && APPROVAL_KEYS.every((k) => menus[k] !== 'Y');
   const termsDue = useTermsDue(userId);
 
+  // edited by Bindhu 16-12-2026: offline, Requests / Approvals / Profile show only the "No Internet Connection" box
+  // (inside the tab page, screenLayout below) — no bottom menu (user 2026-12-16). Back to Home there slides the tab
+  // page out to the right and Home in from the left, like Back on a page (Attendance) online: the box calls
+  // tabBackToHome (components/OfflineBanner.js). A tap on the bottom menu still switches at once.
+  const offline = useContext(OfflineStatusContext) === 'offline';
+  const { width } = useWindowDimensions();
+  // The open tab and the tabs' own navigation, from the tabs' focus (screenListeners below). This screen is not drawn
+  // again when only the tab changes, so the route can't tell (tested 16-12: it stayed on Home). Refs, not state:
+  // drawing the tabs again during the slide makes the tab library drop the leaving page at once (tested 16-12).
+  const openTab = React.useRef('HomeTab');
+  const tabNav = React.useRef(null);
+  const sliding = React.useRef(false);
+  useEffect(() => {
+    const slideToHome = () => {
+      if (!tabNav.current) return false;
+      sliding.current = true;
+      tabNav.current.navigate('HomeTab');
+      setTimeout(() => { sliding.current = false; }, TAB_SLIDE_MS + 100);
+      return true;
+    };
+    tabBackToHome.current = slideToHome;
+    return () => { if (tabBackToHome.current === slideToHome) tabBackToHome.current = null; };
+  }, []);
+
+  // Android's back button / back gesture on those three tabs offline: the same slide to Home as Back to Home (user
+  // 2026-12-16; it used to jump to Home). Online it stays as it was. Only while the tabs are the open page — on a page
+  // opened above them (Attendance...) Back is that page's own.
+  useEffect(() => {
+    const tabsShown = !(rizoNew && planLock(menus)) && !termsDue; // not the plan lock / Terms screen below
+    if (Platform.OS !== 'android' || !offline || !tabsShown) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      // On Home, Home's own back (exits the app) — on a page above the tabs, that page's own
+      if (openTab.current === 'HomeTab' || !navigation.isFocused()) return false;
+      return !!tabBackToHome.current?.();
+    });
+    return () => sub.remove();
+  }, [offline, navigation, rizoNew, menus, termsDue]);
+
   // No active plan for the company (none, or ended after grace): the whole app is one lock screen
   const lock = rizoNew ? planLock(menus) : null;
+  if (lock || termsDue) { tabNav.current = null; openTab.current = 'HomeTab'; } // no tabs on these screens
   if (lock) return <PlanLockScreen lock={lock} user={route.params?.user} navigation={navigation} />;
 
   // A Terms & Privacy version this employee hasn't agreed to yet (every company, services/TermsConsent.js)
@@ -110,7 +172,14 @@ function TabNavigator({ route, navigation }) {
 
   return (
     <Tab.Navigator
-      screenOptions={{
+      screenLayout={({ route: tabRoute, children }) => (
+        <OfflinePageLayout route={tabRoute} navigationRef={navigationRef}>{children}</OfflinePageLayout>
+      )}
+      screenListeners={({ navigation: nav, route: tabRoute }) => ({
+        focus: () => { tabNav.current = nav; openTab.current = tabRoute.name; },
+      })}
+      screenOptions={({ route: tabRoute }) => ({
+        ...tabSlideOptions(width, sliding),
         headerShown: false,
         tabBarActiveTintColor: theme.primaryDeep,
         tabBarInactiveTintColor: theme.isDark ? theme.textMuted : '#6B7280', // light theme: the darker muted grey (the pale one was hard to read)
@@ -124,6 +193,8 @@ function TabNavigator({ route, navigation }) {
           borderTopRightRadius: 30,
           ...SHADOWS.medium,
           elevation: 15,
+          // offline, no bottom menu on Requests / Approvals / Profile (only the box with Back to Home)
+          ...(offline && tabRoute.name !== 'HomeTab' ? { display: 'none' } : null),
         },
         // edited by Bindhu 28-11-2026: the label scales with the screen and does not grow with the phone's font setting —
         // a quarter of the bar can't hold "Approvals" at the largest system font (it overflowed) // end
@@ -134,7 +205,7 @@ function TabNavigator({ route, navigation }) {
           marginTop: 2,
         },
         tabBarAllowFontScaling: false,
-      }}
+      })}
     >
       <Tab.Screen
         name="HomeTab"
@@ -187,7 +258,6 @@ function AppContent() {
   const [currentRoute, setCurrentRoute] = useState('Splash');
   const [offlineBarVisible, setOfflineBarVisible] = useState(false);
   const [networkStatus, setNetworkStatus] = useState('online'); // from OfflineBanner: 'online' | 'offline' | 'restored'
-  const navigationRef = React.useRef(null);
 
   const lastNotifResponse = Notifications.useLastNotificationResponse();
 
@@ -282,13 +352,14 @@ function AppContent() {
           initialRouteName="Splash"
           // Every page slides in from the right and Back slides it out to the right, the same on Android and iOS
           // (user 2026-12-15; Android used to zoom). ios_from_right is the iPhone's own push (unchanged there, swipe-back
-          // kept) and the same slide on Android. The offline screen's Back to Home marks the page it closes with
-          // homeFromRight (components/OfflineBanner.js): that page then leaves to the left and Home comes in from the right.
-          screenOptions={({ route }) => ({
+          // kept) and the same slide on Android.
+          // edited by Bindhu 16-12-2026: the offline screen's Back to Home is a Back too — the page leaves to the right
+          // and Home comes back from the left, as online (user 2026-12-16). It used to leave to the left (homeFromRight).
+          screenOptions={{
             headerShown: false,
             contentStyle: { backgroundColor: theme.bg },
-            animation: route.params?.homeFromRight ? 'ios_from_left' : 'ios_from_right',
-          })}
+            animation: 'ios_from_right',
+          }}
           // Offline, each page carries its own "No Internet Connection" box, so the box slides in and out with the
           // page like the page itself (components/OfflineBanner.js; edited by Bindhu 15-12-2026)
           screenLayout={({ route, children }) => (

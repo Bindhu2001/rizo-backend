@@ -18,16 +18,11 @@ import SyncService from '../services/SyncService';
 /** 'online' | 'offline' | 'restored' (the green "We are back !" for 2 s), from OfflineBanner (App.js) */
 export const OfflineStatusContext = React.createContext('online');
 
+/** Set by App.js's TabNavigator: slide from the open bottom tab back to Home (true if it did) — edited by Bindhu 16-12-2026 */
+export const tabBackToHome = { current: null };
+
 const BAR_SCREENS = ['HomeTab'];
 const SILENT_SCREENS = ['Visits', 'Splash'];
-
-// The page a stack route shows: Main = its open bottom tab (Home until the tabs are known)
-const shownScreen = (route) => {
-  if (route?.name !== 'Main') return route?.name;
-  const tabs = route.state;
-  if (tabs?.routes?.length) return tabs.routes[typeof tabs.index === 'number' ? tabs.index : tabs.routes.length - 1]?.name;
-  return route.params?.screen || 'HomeTab';
-};
 
 // The full-page "No Internet Connection" box with Back to Home. fadeIn: the connection was lost while the page was
 // open (fades in); a page opened while offline has it from the start, so it slides in with the page.
@@ -56,17 +51,15 @@ const OfflineBlocker = ({ navigationRef, fadeIn }) => {
             const routes = nav?.getRootState?.()?.routes || [];
             const mainOpen = routes.some((r) => r.name === 'Main');
             if (mainOpen) {
-              const goHome = () => nav.dispatch(StackActions.popTo('Main', { screen: 'HomeTab' }, { merge: true }));
+              // edited by Bindhu 16-12-2026: Back to Home moves like Back online (user 2026-12-16): the page slides
+              // out to the right and Home comes back from the left. On a page (Attendance, Leave...) that is the
+              // stack's own Back slide (App.js); on a bottom tab (Requests / Approvals / Profile) tabBackToHome has
+              // App.js's TabNavigator make the same slide while it switches to the Home tab. (Before 16-12 the page
+              // left to the left, and a tab just switched with no movement.)
               const top = routes[routes.length - 1];
-              if (top && top.name !== 'Main') {
-                // Home comes in from the right (right to left), on Android and iOS (user 2026-12-15): the page being
-                // closed is marked homeFromRight, which App.js turns into the slide that leaves to the left. The
-                // short wait lets that new slide reach the page before it closes.
-                nav.dispatch({ ...CommonActions.setParams({ homeFromRight: true }), source: top.key });
-                setTimeout(goHome, 80);
-                return;
-              }
-              goHome(); // on a bottom tab (Requests / Approvals / Profile): switches to the Home tab
+              const onTab = !top || top.name === 'Main';
+              if (onTab && tabBackToHome.current?.()) return; // the tabs slide to Home themselves (App.js)
+              nav.dispatch(StackActions.popTo('Main', { screen: 'HomeTab' }, { merge: true }));
               return;
             }
             // Home not open (should not happen after login): build it as before
@@ -96,11 +89,14 @@ const OfflineBlocker = ({ navigationRef, fadeIn }) => {
 /**
  * Every page of the app's stack is wrapped in this (App.js screenLayout): offline, the page carries its own
  * "No Internet Connection" box (not Home, Visits, Splash - as before), so the box moves with the page.
+ * edited by Bindhu 16-12-2026: the bottom tabs (Requests / Approvals / Profile) are wrapped one by one too (App.js
+ * TabNavigator screenLayout), so Back to Home can slide the tab page away with its box; the stack's Main page
+ * itself (all the tabs and the bottom menu) carries no box any more.
  */
 export const OfflinePageLayout = ({ route, navigationRef, children }) => {
   const status = useContext(OfflineStatusContext);
-  const screen = shownScreen(route);
-  const blocked = status === 'offline' && !BAR_SCREENS.includes(screen) && !SILENT_SCREENS.includes(screen);
+  const screen = route?.name;
+  const blocked = status === 'offline' && screen !== 'Main' && !BAR_SCREENS.includes(screen) && !SILENT_SCREENS.includes(screen);
   // The connection was lost just now (not: this page was opened, or a bottom tab switched, while offline)
   const lastStatus = useRef(status);
   const lostNow = status === 'offline' && lastStatus.current !== 'offline';

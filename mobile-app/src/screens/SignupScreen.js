@@ -208,6 +208,11 @@ const SignupScreen = ({ navigation }) => {
   const cardBottomPad = keyboardOpen ? 0 : insets.bottom;
   const [step, setStep] = useState(0);
 
+  // edited by Bindhu 16-12-2026: the Login buttons go back to the Login page underneath (sign-up slides out to the
+  // right, like Back). React Navigation 7's navigate opened a second Login from the right instead (user 2026-12-16),
+  // as Forgot Password's Login button already does. popTo is not turned into a step back by the swipe-back hook.
+  const backToLogin = () => (navigation.popTo ? navigation.popTo('Login') : navigation.navigate('Login'));
+
   // iPhone swipe-back: a later step goes back one step (keeping what was typed), as Android's back button below
   // the step prevStep goes back to (below): 3 → 1, else one step. Not on the "registered" page (step 8): its back
   // leaves sign-up (prevStep's goBack), and turning that into prevStep again went round and round on iPhone
@@ -475,7 +480,7 @@ const SignupScreen = ({ navigation }) => {
         if (res.data.exists || res.data.data?.exists) {
           showAlert('warning', 'Account Exists', 'An account already exists with this email. Please try a different email or login.', [
             { text: 'Try Another', style: 'cancel' },
-            { text: 'Login', style: 'destructive', onPress: () => navigation.navigate('Login') },
+            { text: 'Login', style: 'destructive', onPress: backToLogin },
           ]);
         } else if (isSuccess) {
           fetchCountries(companyCode.trim());
@@ -790,7 +795,7 @@ const SignupScreen = ({ navigation }) => {
                   </>
                 )}
               </TouchableOpacity>
-              <TouchableOpacity style={st.loginLink} onPress={() => navigation.navigate('Login')}>
+              <TouchableOpacity style={st.loginLink} onPress={backToLogin}>
                 <Text style={[st.loginLinkText, { color: theme.textLight }]}>Already have an account? <Text style={[st.loginLinkBold, { color: theme.primary }]}>Login</Text></Text>
               </TouchableOpacity>
             </ScrollView>
@@ -816,7 +821,7 @@ const SignupScreen = ({ navigation }) => {
         {documentsFailed > 0 && (
           <Text style={[st.successSub, { color: theme.textLight, marginTop: 10 }]}>{documentsFailed === 1 ? '1 document' : `${documentsFailed} documents`} could not be uploaded. Please give it to HR.</Text>
         )}
-        <TouchableOpacity style={[st.nextBtn, { width: width - 80, marginTop: 40 }]} onPress={() => navigation.navigate('Login')}>
+        <TouchableOpacity style={[st.nextBtn, { width: width - 80, marginTop: 40 }]} onPress={backToLogin}>
           <Text style={st.nextBtnText}>Go to Login</Text>
           <ChevronRight color="#FFF" size={20} />
         </TouchableOpacity>
