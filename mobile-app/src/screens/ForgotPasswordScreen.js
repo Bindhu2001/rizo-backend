@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, TouchableOpacity, StyleSheet, ActivityIndicator, StatusBar, Platform, Pressable } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, ActivityIndicator, StatusBar, Platform, Pressable, BackHandler } from 'react-native';
 import { Text, TextInput } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the f
 import { API_ENDPOINTS } from '../constants/Config';
 import { useTheme } from '../components/ThemeContext';
 import InnerPages from '../components/InnerPages';
+import { useSwipeBackToMainView } from '../components/useSwipeBack';
 
 // Forgot password, all inside the app (no link to open):
 //  1. User ID or email -> the server emails a 6-digit code to the account's registered email (forgot_password_code)
@@ -67,6 +68,15 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
   const expired = step === 2 && !!expiresAt && secondsLeft === 0;
   const timeLeft = `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`;
   const [alertCfg, setAlertCfg] = useState(null);
+
+  // The phone's back on the code step goes to step 1 first, as the header back arrow does — it went straight to
+  // Login (edited by Bindhu 15-12-2026): iPhone swipe and Android swipe via InnerPages, Android back button here
+  const swipeBack = useSwipeBackToMainView(step === 2, () => setStep(1), 1);
+  useEffect(() => {
+    if (step !== 2) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setStep(1); return true; });
+    return () => sub.remove();
+  }, [step]);
   const passwordRef = useRef(null);
   const confirmRef = useRef(null);
   const loginRef = useRef(null);
@@ -141,7 +151,7 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
     <View style={[s.container, { backgroundColor: theme.bg }]}>
       <StatusBar barStyle={theme.statusBarStyle} backgroundColor={theme.bg} />
       {/* The code step slides in from the right like other pages; Back slides it out to the right (edited by Bindhu 15-12-2026) */}
-      <InnerPages pageKey={step} depth={step}>
+      <InnerPages pageKey={step} depth={step} swipeBack={swipeBack}>
       <SafeAreaView style={{ flex: 1 }}>
         <View style={s.header}>
           <TouchableOpacity onPress={() => (step === 2 ? setStep(1) : navigation.goBack())} style={s.backBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel="Back">

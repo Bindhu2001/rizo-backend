@@ -279,7 +279,7 @@ const ExpenseScreen = ({ navigation, route }) => {
   };
 
   // iPhone swipe-back: Apply Expense / success go back to the Expense list, as Android's back button below
-  useSwipeBackToMainView(view === 'APPLY' || view === 'SUCCESS', () => setView('LIST'));
+  const swipeBack = useSwipeBackToMainView(view === 'APPLY' || view === 'SUCCESS', () => setView('LIST'), 'LIST');
   useEffect(() => {
     const onBack = () => {
       if (view === 'APPLY' || view === 'SUCCESS') { setView('LIST'); return true; }
@@ -572,7 +572,7 @@ const ExpenseScreen = ({ navigation, route }) => {
   return (
     <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
       {/* Create Expenses / the success page slide in from the right like other pages (edited by Bindhu 15-12-2026) */}
-      <InnerPages pageKey={view} depth={view === 'LIST' ? 0 : view === 'SUCCESS' ? 2 : 1}>
+      <InnerPages pageKey={view} depth={view === 'LIST' ? 0 : view === 'SUCCESS' ? 2 : 1} swipeBack={swipeBack}>
       {view === 'LIST' && (
         <View style={{ flex: 1 }}>
           <Header title="Expenses" onBack={() => navigation.goBack()} theme={theme} />

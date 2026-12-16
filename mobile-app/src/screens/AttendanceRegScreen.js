@@ -806,7 +806,7 @@ const AttendanceRegScreen = ({ navigation, route }) => {
   }, [route?.params?.initialTab]);
 
   // iPhone swipe-back: the form / success go back to the main list, as Android's back button below
-  useSwipeBackToMainView(view === 'FORM' || view === 'SUCCESS', () => setView('MAIN'));
+  const swipeBack = useSwipeBackToMainView(view === 'FORM' || view === 'SUCCESS', () => setView('MAIN'), 'MAIN');
   useEffect(() => {
     const onBack = () => {
       if (view === 'FORM' || view === 'SUCCESS') { setView('MAIN'); return true; }
@@ -942,7 +942,7 @@ const AttendanceRegScreen = ({ navigation, route }) => {
 
   // ─── Views ────────────────────────────────────────────────────────
   // The request form and the success page slide in from the right like other pages (edited by Bindhu 15-12-2026)
-  const page = (el) => <InnerPages pageKey={view} depth={view === 'MAIN' ? 0 : view === 'SUCCESS' ? 2 : 1}>{el}</InnerPages>;
+  const page = (el) => <InnerPages pageKey={view} depth={view === 'MAIN' ? 0 : view === 'SUCCESS' ? 2 : 1} swipeBack={swipeBack}>{el}</InnerPages>;
 
   if (view === 'FORM') {
     const isSubmitActive = !!reason && !!logTime && !!remarks.trim();

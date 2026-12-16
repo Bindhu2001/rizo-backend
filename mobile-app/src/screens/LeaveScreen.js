@@ -543,7 +543,7 @@ const LeaveScreen = ({ navigation, route }) => {
   }, [user, navigation]);
 
   // iPhone swipe-back: Apply Leave / Leave History go back to Leaves, as Android's back button (BackHandler below)
-  useSwipeBackToMainView(view === 'APPLY' || view === 'HISTORY', () => setView('DASHBOARD'));
+  const swipeBack = useSwipeBackToMainView(view === 'APPLY' || view === 'HISTORY', () => setView('DASHBOARD'), 'DASHBOARD');
 
   if (!user || !user.user_id) return null;
 
@@ -1198,7 +1198,7 @@ const LeaveScreen = ({ navigation, route }) => {
   return (
     <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
       {/* Apply Leave / Leave History / the success page slide in from the right like other pages (edited by Bindhu 15-12-2026) */}
-      <InnerPages pageKey={view} depth={view === 'DASHBOARD' ? 0 : view === 'SUCCESS' ? 2 : 1}>
+      <InnerPages pageKey={view} depth={view === 'DASHBOARD' ? 0 : view === 'SUCCESS' ? 2 : 1} swipeBack={swipeBack}>
         {view === 'DASHBOARD' && DashboardView()}
         {view === 'APPLY' && ApplyView()}
         {view === 'HISTORY' && HistoryView()}

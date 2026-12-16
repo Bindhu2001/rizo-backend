@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useReducer, useRef } from 'react';
-import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, PanResponder, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useTheme } from './ThemeContext';
 
 // edited by Bindhu 15-12-2026
@@ -11,18 +11,37 @@ import { useTheme } from './ThemeContext';
 // pageKey: which inner page is showing. depth: how deep it is (the screen's main view = 0); a smaller depth than the
 // page before = going back.
 // The page that is leaving stays on screen (as it last looked, not tappable) until the slide ends.
+//
+// swipeBack: { onBack, to } from useSwipeBackToMainView (components/useSwipeBack.js) while an inner page is open.
+// A swipe from the left edge then drags the page to the right with the finger and shows the page it goes back to
+// (to: that page's pageKey) under it, as it last looked; let go past half way (or with a flick) and onBack shows that
+// page, else the page slides back. On iPhone this replaces the phone's own swipe-back, which closed the whole screen
+// first and only then came back to the main page (user 2026-12-15). On Android the same, where the phone gives the
+// app the edge swipe (button navigation); with gesture navigation Android's own back runs onBack (the screen's
+// BackHandler) and the page slides back as above.
 
 const SLIDE_MS = 320;
 const UNDER_SHIFT = 0.3; // the page underneath moves this much of the width, like the iPhone's own page slide
+const EDGE = 30; // a back swipe starts this close to the left edge, like the iPhone's own
+const STUCK_MS = 600; // onBack did not change the page: bring the page back
 
-const InnerPages = ({ pageKey, depth = 0, children }) => {
+const InnerPages = ({ pageKey, depth = 0, swipeBack, children }) => {
   const theme = useTheme();
   const { width } = useWindowDimensions();
   const [, rerender] = useReducer((n) => n + 1, 0);
   const key = String(pageKey);
   const shown = useRef({ key, depth, el: children });
   const move = useRef(null); // { from, back, progress, inX, outX, started } while sliding
+  const swipe = useRef(null); // { from, to, drag, inX, outX, ending, done } while a back swipe is on screen
+  const seen = useRef(new Map()); // each page as it last looked: the page under a back swipe
+  const live = useRef({});
+  live.current = { swipeBack, width, key };
 
+  if (swipe.current && swipe.current.from !== key) {
+    // The swipe ended on the page it went back to (already on screen: no slide), or the screen changed page itself
+    if (swipe.current.done) shown.current = { key, depth, el: children };
+    swipe.current = null;
+  }
   if (shown.current.key !== key) {
     const back = depth < shown.current.depth;
     const progress = new Animated.Value(0);
@@ -36,6 +55,7 @@ const InnerPages = ({ pageKey, depth = 0, children }) => {
     };
   }
   shown.current = { key, depth, el: children };
+  seen.current.set(key, children);
 
   useLayoutEffect(() => {
     const m = move.current;
@@ -49,6 +69,76 @@ const InnerPages = ({ pageKey, depth = 0, children }) => {
       });
   }, [key]);
 
+  const pan = useRef(null);
+  if (!pan.current) {
+    let startX = 0; // where the finger first touched: the page stays under the finger, not 10 px behind it
+    let movedAt = 0; // last finger move: a finger held still before letting go is no flick (vx keeps the last speed)
+    const endSwipe = (g) => {
+      const sw = swipe.current;
+      if (!sw || sw.ending) return;
+      sw.ending = true;
+      const dx = g ? Math.max(0, g.moveX - startX) : 0;
+      const vx = g && Date.now() - movedAt < 100 ? g.vx : 0;
+      const goBack = !!g && dx + vx * 300 > sw.width / 2;
+      const left = goBack ? sw.width - dx : dx; // distance still to go
+      Animated.timing(sw.drag, {
+        toValue: goBack ? sw.width : 0,
+        duration: Math.max(120, Math.round((SLIDE_MS * left) / sw.width)),
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start(() => {
+        if (swipe.current !== sw) return;
+        if (!goBack) {
+          swipe.current = null;
+          rerender();
+          return;
+        }
+        sw.done = true;
+        sw.onBack();
+        setTimeout(() => {
+          if (swipe.current !== sw) return;
+          swipe.current = null; // the page did not change: show it again
+          rerender();
+        }, STUCK_MS);
+      });
+    };
+    pan.current = PanResponder.create({
+      // Only a drag to the right that starts at the left edge; taps and other drags go to the page as before
+      onMoveShouldSetPanResponderCapture: (_, g) => {
+        if (!live.current.swipeBack || move.current || swipe.current) return false;
+        startX = g.moveX - g.dx;
+        return startX <= EDGE && g.dx > 10 && g.dx > Math.abs(g.dy) * 2;
+      },
+      onPanResponderGrant: () => {
+        const { swipeBack: sb, width: w, key: k } = live.current;
+        if (!sb) return;
+        const drag = new Animated.Value(0);
+        swipe.current = {
+          from: k,
+          to: String(sb.to),
+          onBack: sb.onBack,
+          width: w,
+          drag,
+          ending: false,
+          done: false,
+          outX: drag.interpolate({ inputRange: [0, w], outputRange: [0, w], extrapolate: 'clamp' }),
+          inX: drag.interpolate({ inputRange: [0, w], outputRange: [-w * UNDER_SHIFT, 0], extrapolate: 'clamp' }),
+        };
+        rerender();
+      },
+      onPanResponderMove: (_, g) => {
+        const sw = swipe.current;
+        if (sw && !sw.ending) {
+          movedAt = Date.now();
+          sw.drag.setValue(Math.max(0, g.moveX - startX));
+        }
+      },
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderRelease: (_, g) => endSwipe(g),
+      onPanResponderTerminate: () => endSwipe(null),
+    });
+  }
+
   const page = (k, el, x, leaving) => (
     <Animated.View
       key={k}
@@ -58,13 +148,21 @@ const InnerPages = ({ pageKey, depth = 0, children }) => {
       {el}
     </Animated.View>
   );
+  const root = (content) => (
+    <View style={[s.root, { backgroundColor: theme.bg }]} {...pan.current.panHandlers}>{content}</View>
+  );
 
   const m = move.current;
-  if (!m) return <View style={[s.root, { backgroundColor: theme.bg }]}>{page(key, children, null, false)}</View>;
+  const sw = swipe.current;
+  if (!m && sw) {
+    // The page it goes back to underneath (keyed as itself, so it stays as it is once it is the page), this one on top
+    return root([page(sw.to, seen.current.get(sw.to) ?? null, sw.inX, true), page(key, children, sw.outX, true)]);
+  }
+  if (!m) return root(page(key, children, null, false));
   const incoming = page(key, children, m.inX, false);
   const leaving = page(m.from.key, m.from.el, m.outX, true);
   // The moving page is on top: the new one going forward, the leaving one going back
-  return <View style={[s.root, { backgroundColor: theme.bg }]}>{m.back ? [incoming, leaving] : [leaving, incoming]}</View>;
+  return root(m.back ? [incoming, leaving] : [leaving, incoming]);
 };
 
 const s = StyleSheet.create({

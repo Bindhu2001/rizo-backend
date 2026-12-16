@@ -1,18 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Modal, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Modal, PanResponder, useWindowDimensions } from 'react-native';
 
 // A full-screen page kept in a Modal (Visits: Going to Meet, My Client Visits) that slides in from the right and
 // Back slides it out to the right, like every other page (App.js), on Android and iOS. A Modal's own "slide" comes
 // up from the bottom and goes down again (user 2026-12-15).
 //
 // visible: shown or not. Pass the page as children only while visible ({visible && (...)}): while it slides out the
-// last page shown stays on it. onRequestClose: Android back button.
+// last page shown stays on it. onRequestClose: Android back button, and a back swipe.
 // The page under it stays in view while this one slides (transparent Modal), so the page itself needs a background.
 // iPhone: a SafeAreaView inside reads wrong insets while it is off to the side, so take the top / bottom gaps from
 // useSafeAreaInsets() (the app-level insets) instead.
+//
+// edited by Bindhu 15-12-2026: a swipe from the left edge drags the page to the right with the finger (the page under
+// it shows); let go past half way (or with a flick) and it closes (onRequestClose), else it slides back. On iPhone the
+// phone's own swipe-back cannot reach a page in a Modal, so it did nothing here (user 2026-12-15: inner page → outer
+// page with the phone's back everywhere). The same on Android where the phone gives the app the edge swipe (button
+// navigation); Android's own back gesture runs onRequestClose as before.
 
 const OPEN_MS = 320;
 const CLOSE_MS = 260;
+const EDGE = 30; // a back swipe starts this close to the left edge, like the iPhone's own
+const STUCK_MS = 600; // onRequestClose did not close it: bring the page back
 
 const SlidePageModal = ({ visible, onRequestClose, children }) => {
   const { width } = useWindowDimensions();
@@ -21,6 +29,10 @@ const SlidePageModal = ({ visible, onRequestClose, children }) => {
   const presented = useRef(false); // the Modal is up (onShow): the slide in can start
   const lastPage = useRef(children);
   if (visible && children) lastPage.current = children;
+  const live = useRef({});
+  live.current = { width, visible, onRequestClose };
+  const swiping = useRef(false);
+  const swipedOut = useRef(false); // a swipe already took the page off: close without sliding again
 
   const slideIn = () => {
     Animated.timing(x, { toValue: 0, duration: OPEN_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
@@ -34,7 +46,9 @@ const SlidePageModal = ({ visible, onRequestClose, children }) => {
     }
     if (!presented.current) { setShown(false); return undefined; }
     let cancelled = false;
-    Animated.timing(x, { toValue: width, duration: CLOSE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true })
+    const ms = swipedOut.current ? 0 : CLOSE_MS;
+    swipedOut.current = false;
+    Animated.timing(x, { toValue: width, duration: ms, easing: Easing.out(Easing.cubic), useNativeDriver: true })
       .start(() => {
         if (cancelled) return;
         presented.current = false;
@@ -42,6 +56,52 @@ const SlidePageModal = ({ visible, onRequestClose, children }) => {
       });
     return () => { cancelled = true; };
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pan = useRef(null);
+  if (!pan.current) {
+    let startX = 0; // where the finger first touched: the page stays under the finger, not 10 px behind it
+    let movedAt = 0; // last finger move: a finger held still before letting go is no flick (vx keeps the last speed)
+    const endSwipe = (g) => {
+      if (!swiping.current) return;
+      swiping.current = false;
+      const w = live.current.width;
+      const dx = g ? Math.max(0, g.moveX - startX) : 0;
+      const vx = g && Date.now() - movedAt < 100 ? g.vx : 0;
+      const close = !!g && dx + vx * 300 > w / 2;
+      Animated.timing(x, {
+        toValue: close ? w : 0,
+        duration: Math.max(120, Math.round((OPEN_MS * (close ? w - dx : dx)) / w)),
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start(() => {
+        if (!close) return;
+        swipedOut.current = true;
+        if (live.current.onRequestClose) live.current.onRequestClose();
+        setTimeout(() => {
+          if (!live.current.visible) return;
+          swipedOut.current = false; // still open: show it again
+          Animated.timing(x, { toValue: 0, duration: OPEN_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+        }, STUCK_MS);
+      });
+    };
+    pan.current = PanResponder.create({
+      // Only a drag to the right that starts at the left edge; taps and other drags go to the page as before
+      onMoveShouldSetPanResponderCapture: (_, g) => {
+        if (swiping.current || !live.current.visible || !presented.current) return false;
+        startX = g.moveX - g.dx;
+        return startX <= EDGE && g.dx > 10 && g.dx > Math.abs(g.dy) * 2;
+      },
+      onPanResponderGrant: () => { swiping.current = true; x.stopAnimation(); },
+      onPanResponderMove: (_, g) => {
+        if (!swiping.current) return;
+        movedAt = Date.now();
+        x.setValue(Math.max(0, g.moveX - startX));
+      },
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderRelease: (_, g) => endSwipe(g),
+      onPanResponderTerminate: () => endSwipe(null),
+    });
+  }
 
   if (!visible && !shown) return null;
   return (
@@ -52,7 +112,7 @@ const SlidePageModal = ({ visible, onRequestClose, children }) => {
       onRequestClose={onRequestClose}
       onShow={() => { presented.current = true; x.setValue(width); slideIn(); }}
     >
-      <Animated.View style={{ flex: 1, transform: [{ translateX: x }] }}>
+      <Animated.View style={{ flex: 1, transform: [{ translateX: x }] }} {...pan.current.panHandlers}>
         {lastPage.current}
       </Animated.View>
     </Modal>

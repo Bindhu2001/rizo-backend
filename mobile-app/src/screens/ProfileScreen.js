@@ -296,7 +296,7 @@ const ProfileScreen = ({ navigation, route }) => {
   }, [navigation, user?.user_id]);
 
   // iPhone swipe-back (Profile opened as a page): an open section returns to the menu, as Android's back below
-  useSwipeBackToMainView(!!section, () => setSection(null));
+  const swipeBack = useSwipeBackToMainView(!!section, () => setSection(null), 'main');
   // Android hardware back: if a section is open, return to the menu;
   // otherwise let the system/navigator handle it (closes app or pops stack).
   useEffect(() => {
@@ -399,7 +399,7 @@ const ProfileScreen = ({ navigation, route }) => {
 
   // Each section (Personal, Official, ... Change Password) slides in from the right like other pages; back slides it
   // out to the right (edited by Bindhu 15-12-2026)
-  const page = (el) => <InnerPages pageKey={section || 'main'} depth={section ? 1 : 0}>{el}</InnerPages>;
+  const page = (el) => <InnerPages pageKey={section || 'main'} depth={section ? 1 : 0} swipeBack={swipeBack}>{el}</InnerPages>;
 
   // ── Section view wrapper ────────────────────────────────────────────────────
   const renderSectionView = (title, children) => page(

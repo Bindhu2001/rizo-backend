@@ -95,7 +95,7 @@ const AnnouncementsScreen = ({ navigation, route }) => {
   }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // iPhone swipe-back closes the open announcement too, as Android's back button below
-  useSwipeBackToMainView(!!open, () => setOpen(null));
+  const swipeBack = useSwipeBackToMainView(!!open, () => setOpen(null), 'list');
   // Android back button closes the open announcement before leaving the screen
   useEffect(() => {
     if (!open) return undefined;
@@ -134,7 +134,7 @@ const AnnouncementsScreen = ({ navigation, route }) => {
 
   // An opened announcement is a full page (not a popup): header + back, category and date, title, full text
   // It slides in from the right like other pages (edited by Bindhu 15-12-2026)
-  const page = (el) => <InnerPages pageKey={open ? `a-${open.announcement_pkey}` : 'list'} depth={open ? 1 : 0}>{el}</InnerPages>;
+  const page = (el) => <InnerPages pageKey={open ? `a-${open.announcement_pkey}` : 'list'} depth={open ? 1 : 0} swipeBack={swipeBack}>{el}</InnerPages>;
 
   if (open) {
     const dst = styleOf(open);

@@ -213,7 +213,7 @@ const HrConnectScreen = ({ navigation, route }) => {
   const openThread = (id, initial) => navigation.navigate('HrQueryThread', { user, id, initial });
 
   // iPhone swipe-back on the new-conversation form returns to the list too, as Android's back below
-  useSwipeBackToMainView(view === 'new', () => setView('list'));
+  const swipeBack = useSwipeBackToMainView(view === 'new', () => setView('list'), 'list');
   // Android back on the new-conversation form returns to the list, as its back arrow does
   useEffect(() => {
     if (view !== 'new') return undefined;
@@ -222,7 +222,7 @@ const HrConnectScreen = ({ navigation, route }) => {
   }, [view]);
 
   // New Query slides in from the right like other pages (edited by Bindhu 15-12-2026)
-  const page = (el) => <InnerPages pageKey={view} depth={view === 'new' ? 1 : 0}>{el}</InnerPages>;
+  const page = (el) => <InnerPages pageKey={view} depth={view === 'new' ? 1 : 0} swipeBack={swipeBack}>{el}</InnerPages>;
 
   if (view === 'new') {
     return page(

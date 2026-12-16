@@ -209,7 +209,9 @@ const SignupScreen = ({ navigation }) => {
   const [step, setStep] = useState(0);
 
   // iPhone swipe-back: a later step goes back one step (keeping what was typed), as Android's back button below
-  useSwipeBackToMainView(step > 0, () => prevStep());
+  // the step prevStep goes back to (below): 3 → 1, else one step. Not on the "registered" page (step 8): its back
+  // leaves sign-up (prevStep's goBack), and turning that into prevStep again went round and round on iPhone
+  const swipeBack = useSwipeBackToMainView(step > 0 && step !== 8, () => prevStep(), step === 3 ? 1 : step - 1);
   useEffect(() => {
     const onBack = () => {
       if (step > 0) { prevStep(); return true; }
@@ -711,7 +713,7 @@ const SignupScreen = ({ navigation }) => {
   };
 
   // Each step slides in from the right like other pages; Back slides it out to the right (edited by Bindhu 15-12-2026)
-  const page = (el) => <InnerPages pageKey={step} depth={step}>{el}</InnerPages>;
+  const page = (el) => <InnerPages pageKey={step} depth={step} swipeBack={swipeBack}>{el}</InnerPages>;
 
   // ════════════════════════════════════════════════════════════════════════════
   // ── STEP 0: WELCOME CAROUSEL
