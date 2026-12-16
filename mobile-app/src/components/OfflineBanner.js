@@ -20,6 +20,8 @@ export const OfflineStatusContext = React.createContext('online');
 
 /** Set by App.js's TabNavigator: slide from the open bottom tab back to Home (true if it did) — edited by Bindhu 16-12-2026 */
 export const tabBackToHome = { current: null };
+/** Set by App.js's TabNavigator: open a bottom tab — offline from Home it slides in from the right (true if it did) */
+export const tabOpenFromHome = { current: null };
 
 const BAR_SCREENS = ['HomeTab'];
 const SILENT_SCREENS = ['Visits', 'Splash'];

@@ -45,7 +45,7 @@ import TermsScreen from './src/components/TermsScreen';
 import { useTermsDue, termsDueNow } from './src/services/TermsConsent';
 import { useRizoNew } from './src/services/CompanyFeatures';
 
-import OfflineBanner, { OfflineStatusContext, OfflinePageLayout, tabBackToHome } from './src/components/OfflineBanner';
+import OfflineBanner, { OfflineStatusContext, OfflinePageLayout, tabBackToHome, tabOpenFromHome } from './src/components/OfflineBanner';
 import { installTapRecorder } from './src/services/TapRecorder';
 import { startAuditTrail, setAuditScreen, auditSignOut } from './src/services/AuditTrail';
 import { tabBarHeight, tabBarBottomPad } from './src/components/tabBarLayout';
@@ -118,7 +118,7 @@ function TabNavigator({ route, navigation }) {
   // edited by Bindhu 16-12-2026: offline, Requests / Approvals / Profile show only the "No Internet Connection" box
   // (inside the tab page, screenLayout below) — no bottom menu (user 2026-12-16). Back to Home there slides the tab
   // page out to the right and Home in from the left, like Back on a page (Attendance) online: the box calls
-  // tabBackToHome (components/OfflineBanner.js). A tap on the bottom menu still switches at once.
+  // tabBackToHome (components/OfflineBanner.js). Opening them from Home offline slides in from the right (below).
   const offline = useContext(OfflineStatusContext) === 'offline';
   const { width } = useWindowDimensions();
   // The open tab and the tabs' own navigation, from the tabs' focus (screenListeners below). This screen is not drawn
@@ -127,16 +127,38 @@ function TabNavigator({ route, navigation }) {
   const openTab = React.useRef('HomeTab');
   const tabNav = React.useRef(null);
   const sliding = React.useRef(false);
+  const slideTimer = React.useRef(null);
+  const offlineNow = React.useRef(offline);
+  offlineNow.current = offline;
+  // The next tab switch slides (TAB_SLIDE_MS) instead of switching at once
+  const startSlide = () => {
+    sliding.current = true;
+    clearTimeout(slideTimer.current);
+    slideTimer.current = setTimeout(() => { sliding.current = false; }, TAB_SLIDE_MS + 100);
+  };
   useEffect(() => {
     const slideToHome = () => {
       if (!tabNav.current) return false;
-      sliding.current = true;
+      startSlide();
       tabNav.current.navigate('HomeTab');
-      setTimeout(() => { sliding.current = false; }, TAB_SLIDE_MS + 100);
+      return true;
+    };
+    // edited by Bindhu 16-12-2026: offline, opening Requests / Approvals / Profile from Home slides the page in from
+    // the right (Home leaves to the left), like opening Attendance — the bottom menu (tabPress below) and Home's
+    // avatar (HomeScreen.js, tabOpenFromHome). Online it still switches at once.
+    const openFromHome = (name) => {
+      if (!tabNav.current) return false;
+      if (offlineNow.current && openTab.current === 'HomeTab' && name !== 'HomeTab') startSlide();
+      tabNav.current.navigate(name);
       return true;
     };
     tabBackToHome.current = slideToHome;
-    return () => { if (tabBackToHome.current === slideToHome) tabBackToHome.current = null; };
+    tabOpenFromHome.current = openFromHome;
+    return () => {
+      if (tabBackToHome.current === slideToHome) tabBackToHome.current = null;
+      if (tabOpenFromHome.current === openFromHome) tabOpenFromHome.current = null;
+      clearTimeout(slideTimer.current);
+    };
   }, []);
 
   // Android's back button / back gesture on those three tabs offline: the same slide to Home as Back to Home (user
@@ -177,6 +199,10 @@ function TabNavigator({ route, navigation }) {
       )}
       screenListeners={({ navigation: nav, route: tabRoute }) => ({
         focus: () => { tabNav.current = nav; openTab.current = tabRoute.name; },
+        // offline, a tap on Requests / Approvals / Profile from Home slides it in from the right (before the switch)
+        tabPress: () => {
+          if (offlineNow.current && openTab.current === 'HomeTab' && tabRoute.name !== 'HomeTab') startSlide();
+        },
       })}
       screenOptions={({ route: tabRoute }) => ({
         ...tabSlideOptions(width, sliding),

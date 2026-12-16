@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { Text, PURPLE_SOFT_DARK, iconColor, tintBg } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
+import { tabOpenFromHome } from '../components/OfflineBanner';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Clock, MapPin, Bell, Briefcase, DollarSign, FileText,
@@ -1123,7 +1124,7 @@ const HomeScreen = ({ navigation, route }) => {
               <Bell color={theme.text} size={22} />
               {offlineCount > 0 && <View style={styles.offlineDot} />}
             </TouchableOpacity>
-            <TouchableOpacity style={styles.avatarCircle} onPress={() => navigation.navigate('ProfileTab')}>
+            <TouchableOpacity style={styles.avatarCircle} onPress={() => { if (!tabOpenFromHome.current?.('ProfileTab')) navigation.navigate('ProfileTab'); }}>
               <Image
                 // No photo, or one that fails to load (e.g. deleted on the server): the placeholder, not a blank circle
                 source={homePhoto && avatarFailed !== user.profile_pic ? homePhoto : PLACEHOLDER_AVATAR}
