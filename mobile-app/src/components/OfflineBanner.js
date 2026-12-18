@@ -4,7 +4,7 @@ import { Text } from './AppText';
 import * as Network from 'expo-network';
 import { CommonActions, StackActions } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { WifiOff, Home } from 'lucide-react-native';
+import { WifiOff, Home, LogIn } from 'lucide-react-native';
 import { COLORS, SHADOWS, moderateScale } from './Theme';
 import { useTheme } from './ThemeContext';
 import { getLoggedUser } from '../services/LocalDB';
@@ -24,11 +24,16 @@ export const tabBackToHome = { current: null };
 export const tabOpenFromHome = { current: null };
 
 const BAR_SCREENS = ['HomeTab'];
-const SILENT_SCREENS = ['Visits', 'Splash'];
+// edited by Bindhu 18-12-2026: Login and Welcome too — signed out and offline, the Login page shows (no box); tapping
+// Login says "You are offline. Please connect to the internet and sign in." (LoginScreen). Before, the box covered it
+// and its Back to Home opened Home with nobody signed in.
+const SILENT_SCREENS = ['Visits', 'Splash', 'Welcome', 'Login'];
+// Signed-out pages that need the internet: the box's button goes back to the Login page, not Home
+const SIGNED_OUT_SCREENS = ['Signup', 'ForgotPassword'];
 
 // The full-page "No Internet Connection" box with Back to Home. fadeIn: the connection was lost while the page was
 // open (fades in); a page opened while offline has it from the start, so it slides in with the page.
-const OfflineBlocker = ({ navigationRef, fadeIn }) => {
+const OfflineBlocker = ({ navigationRef, fadeIn, signedOut }) => {
   const theme = useTheme();
   const fadeAnim = useRef(new Animated.Value(fadeIn ? 0 : 1)).current;
   useEffect(() => {
@@ -36,7 +41,8 @@ const OfflineBlocker = ({ navigationRef, fadeIn }) => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <Animated.View style={[styles.blockerContainer, { opacity: fadeAnim, backgroundColor: theme.isDark ? 'rgba(15,23,42,0.98)' : 'rgba(249, 250, 251, 0.98)' }]}>
+    // edited by Bindhu 18-12-2026: a solid background (was 98% — the page behind showed through, mostly in dark theme)
+    <Animated.View style={[styles.blockerContainer, { opacity: fadeAnim, backgroundColor: theme.isDark ? '#0F172A' : '#F9FAFB' }]}>
       <View style={[styles.blockerCard, { backgroundColor: theme.card }]}>
         <View style={[styles.iconCircle, { backgroundColor: theme.isDark ? '#4C1D24' : '#FEF2F2' }]}>
           <WifiOff color={COLORS.danger} size={48} strokeWidth={1.5} />
@@ -46,6 +52,14 @@ const OfflineBlocker = ({ navigationRef, fadeIn }) => {
         <TouchableOpacity
           style={styles.homeButton}
           onPress={async () => {
+            // Sign-up / Forgot Password (nobody signed in): back to the Login page, sliding back like Back
+            if (signedOut) {
+              const nav = navigationRef?.current;
+              const routes = nav?.getRootState?.()?.routes || [];
+              if (routes.some((r) => r.name === 'Login')) nav.dispatch(StackActions.popTo('Login'));
+              else nav?.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'Login' }] }));
+              return;
+            }
             // Go back to the Home that is already open: close the pages above it and switch to the Home
             // tab. Rebuilding Home (the reset below) shows its loading screen again, slow on Android.
             // merge keeps Main's { user }; the new `screen` param makes the tabs switch to Home.
@@ -80,8 +94,8 @@ const OfflineBlocker = ({ navigationRef, fadeIn }) => {
             }
           }}
         >
-          <Home size={14} color="#FFF" strokeWidth={2.5} />
-          <Text style={styles.homeButtonText}>Back to Home</Text>
+          {signedOut ? <LogIn size={14} color="#FFF" strokeWidth={2.5} /> : <Home size={14} color="#FFF" strokeWidth={2.5} />}
+          <Text style={styles.homeButtonText}>{signedOut ? 'Back to Login' : 'Back to Home'}</Text>
         </TouchableOpacity>
       </View>
     </Animated.View>
@@ -106,7 +120,7 @@ export const OfflinePageLayout = ({ route, navigationRef, children }) => {
   return (
     <View style={styles.page}>
       {children}
-      {blocked && <OfflineBlocker navigationRef={navigationRef} fadeIn={lostNow} />}
+      {blocked && <OfflineBlocker navigationRef={navigationRef} fadeIn={lostNow} signedOut={SIGNED_OUT_SCREENS.includes(screen)} />}
     </View>
   );
 };

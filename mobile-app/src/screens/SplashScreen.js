@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, Animated, Easing, StatusBar, Image } from 'react-native';
 import { Text } from '../components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -6,8 +6,9 @@ import * as Haptics from 'expo-haptics';
 import { getLoggedUser } from '../services/LocalDB';
 import { refreshCompanyFeatures } from '../services/CompanyFeatures';
 import { loadPunchConfig, warmUpLocation } from '../services/PunchPrefetch';
-import { checkTerms, waitTermsCheck, termsOwed } from '../services/TermsConsent';
+import { checkTerms, waitTermsCheck, termsOwed, OFFLINE_SIGN_IN } from '../services/TermsConsent';
 import { signOutApp } from '../services/SignOut';
+import CustomAlert from '../components/CustomAlert';
 import { useTheme } from '../components/ThemeContext';
 import { SCREEN_WIDTH } from '../components/Theme';
 
@@ -23,6 +24,8 @@ const tap = (style) => { Haptics.impactAsync(style).catch(() => {}); };
 
 const SplashScreen = ({ navigation }) => {
   const theme = useTheme();
+  const [alertCfg, setAlertCfg] = useState(null); // the offline message (Terms not agreed)
+  const offlineSignOutFor = useRef(null); // the user signed out when that message is closed
   // Target width for the entire logo assembly (responsive)
   const LOGO_ASSEMBLY_WIDTH = SCREEN_WIDTH * 0.85;
   const ORIGINAL_CANVAS_WIDTH = 1284;
@@ -92,8 +95,11 @@ const SplashScreen = ({ navigation }) => {
             // edited by Bindhu 18-12-2026: a Terms version still to agree on this phone and the server not answering
             // (offline) = signed out to the Login page, never Home (services/TermsConsent.js termsOwed). A slow answer
             // is waited for first (the request gives up on its own after 15 s), so a slow network isn't taken as offline.
+            // edited by Bindhu 18-12-2026 (later): the offline message first; only its OK (or Android back) signs out to
+            // the Login page (user 2026-12-18)
             if (!answered && await termsOwed(user.user_id) && !(await check)) {
-              await signOutApp(navigation, user.user_id); // the app's one sign-out; opens the sign-in page
+              offlineSignOutFor.current = user.user_id;
+              setAlertCfg({ type: 'error', title: '', message: OFFLINE_SIGN_IN });
               return;
             }
             navigation.replace('Main', { user });
@@ -258,6 +264,16 @@ const SplashScreen = ({ navigation }) => {
         </Animated.View>
 
       </View>
+      {/* Offline with the latest Terms not agreed: "You are offline..." [OK] -> signed out to the Login page */}
+      <CustomAlert
+        config={alertCfg}
+        onClose={() => {
+          setAlertCfg(null);
+          const userId = offlineSignOutFor.current;
+          offlineSignOutFor.current = null;
+          if (userId) signOutApp(navigation, userId); // the app's one sign-out; opens the sign-in page
+        }}
+      />
     </SafeAreaView>
   );
 };
