@@ -18,8 +18,18 @@ import { API_ENDPOINTS } from '../constants/Config';
 // agreed (on the web, another phone) never sees it flash open and shut. The splash and the sign-in ask it before Home,
 // so when the screen is needed it comes straight after them, with the text already loaded.
 
+// edited by Bindhu 18-12-2026: the phone also remembers a version the server said is still to agree (pendingKey).
+// Opened offline with that still not agreed: the employee is signed out (SplashScreen) - no Home, no offline sign-in
+// (user 2026-12-18: first sign-in, closed the app on the agree screen, internet off, reopened = Home offline).
+// Offline with nothing due on this phone (agreed already, or never asked) is let in as before, so punches go on.
+
+// The app's one offline note, for signing in (LoginScreen) and Agree on the Terms screen (user 2026-12-18: only this)
+export const OFFLINE_SIGN_IN = 'You are offline. Please connect to the internet and sign in.';
+
 const savedKey = (userId) => `terms_accepted_${String(userId || '').toUpperCase()}`;
 const KEY_PREFIX = 'terms_accepted_';
+const pendingKey = (userId) => `terms_pending_${String(userId || '').toUpperCase()}`;
+const PENDING_PREFIX = 'terms_pending_';
 
 let current = { userId: null, due: null }; // due: { required, doc } while the screen should show (doc = the text)
 const listeners = new Set();
@@ -38,6 +48,25 @@ const saveTermsVersion = async (userId, version) => {
   if (!userId || v <= 0) return;
   const before = await savedTermsVersion(userId);
   try { await AsyncStorage.setItem(savedKey(userId), String(Math.max(before, v))); } catch (_) {}
+};
+
+const pendingTermsVersion = async (userId) => {
+  try { return Number(await AsyncStorage.getItem(pendingKey(userId))) || 0; } catch (_) { return 0; }
+};
+
+// The server says this version is still to agree: kept until an Agree for it (or a newer one) is saved
+const markTermsPending = async (userId, version) => {
+  const v = Number(version) || 0;
+  if (!userId || v <= 0) return;
+  const before = await pendingTermsVersion(userId);
+  try { await AsyncStorage.setItem(pendingKey(userId), String(Math.max(before, v))); } catch (_) {}
+};
+
+/** This phone knows of a Terms version the employee still has to agree to (used when the server can't be asked) */
+export const termsOwed = async (userId) => {
+  if (!userId) return false;
+  const [pending, saved] = await Promise.all([pendingTermsVersion(userId), savedTermsVersion(userId)]);
+  return pending > 0 && saved < pending;
 };
 
 // "Let in for now" holds this long: Home reloads the menus as soon as it opens, which would bring the screen straight
@@ -90,6 +119,7 @@ export const onTermsVersion = async (userId, required) => {
     if (shown) publish(userId, null);
     return;
   }
+  await markTermsPending(userId, need);
   if (shown && Number(shown.doc?.version) >= need) return; // already open with this version's text
   // Newer than the saved one: the server says whether it's really still to agree (agreed on the web = nothing shows)
   await checkTerms(userId, { restOnFail: true });
@@ -129,6 +159,7 @@ export const fetchTermsDocument = async (userId) => {
     publish(userId, null);
     return null;
   }
+  await markTermsPending(userId, body.document.version || body.required_version || 1);
   return body.document;
 };
 
@@ -158,7 +189,7 @@ export const clearTermsAcceptance = async () => {
   dismissed = { userId: null, until: 0 };
   publish(null, null);
   try {
-    const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(KEY_PREFIX));
+    const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(KEY_PREFIX) || k.startsWith(PENDING_PREFIX));
     if (keys.length) await AsyncStorage.multiRemove(keys);
   } catch (_) {}
 };

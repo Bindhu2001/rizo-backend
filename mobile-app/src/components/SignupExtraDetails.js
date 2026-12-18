@@ -6,8 +6,9 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Plus, Pencil, Trash2, X, Calendar, ChevronDown, Check } from 'lucide-react-native';
+import { Plus, Pencil, Trash2, X, Calendar, ChevronDown, Check, Paperclip } from 'lucide-react-native';
 import FileThumbnail from './FileThumbnail';
+import AttachmentSourceSheet from './AttachmentSourceSheet';
 import { moderateScale } from './Theme';
 import { useTheme } from './ThemeContext';
 import KeyboardSafeView from './KeyboardSafeView';
@@ -189,6 +190,7 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
   const [editing, setEditing] = useState(null); // { section, index (null = new), form }
   const [formError, setFormError] = useState('');
   const [reading, setReading] = useState(false);
+  const [sourceSheet, setSourceSheet] = useState(false); // the Add file chooser (Take Photo / Photo Library / Choose File)
   const [openChoice, setOpenChoice] = useState(null);
   const section = SECTIONS.find((s) => s.key === editing?.section);
   // The attached document photo being read (Rizo-new companies (the server decides: $doCompanyCodes)): its empty boxes are filled, the person checks them
@@ -291,6 +293,8 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
       setReading(false);
     }
   };
+  // iOS won't open the camera / Photos / Files while the chooser sheet is still closing
+  const afterSourceSheet = (pick) => { setSourceSheet(false); setTimeout(pick, Platform.OS === 'ios' ? 450 : 0); };
   const pickPhoto = (useCamera) => attach(async () => {
     const { status } = useCamera
       ? await ImagePicker.requestCameraPermissionsAsync()
@@ -354,12 +358,15 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
         )}
         {field.type === 'file' && (
           <>
+            {/* "Add file" opens the same chooser as Leave request (Take Photo / Photo Library / Choose File, an icon
+                and a note on each) instead of the plain Camera / Gallery / PDF buttons (edited by Bindhu 18-12-2026) */}
             <View style={styles.chips}>
-              {[['Camera', () => pickPhoto(true)], ['Gallery', () => pickPhoto(false)], ['PDF', pickPdf]].map(([label, press]) => (
-                <TouchableOpacity key={label} onPress={press} disabled={reading} style={[styles.chip, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg, opacity: reading ? 0.5 : 1 }]}>
-                  <Text style={{ color: theme.text, fontSize: moderateScale(12.5), fontWeight: '600' }}>{label}</Text>
+              {!v?.name && (
+                <TouchableOpacity onPress={() => setSourceSheet(true)} disabled={reading} style={[styles.addFile, reading && { opacity: 0.5 }]} accessibilityLabel="Add file">
+                  <Paperclip color={iconColor(PURPLE, theme)} size={14} />
+                  <Text style={[styles.addFileText, { color: iconColor(PURPLE, theme) }]}> Add file  (JPG, JPEG, PDF)</Text>
                 </TouchableOpacity>
-              ))}
+              )}
               {reading && <ActivityIndicator size="small" color={iconColor(PURPLE, theme)} />}
             </View>
             {/* The attached document as on the Leave / Expense form: a photo as a small picture (tap for full size,
@@ -448,6 +455,15 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
           </View>
           <KeyboardDoneBar />
         </KeyboardSafeView>
+        {/* Inside the form's Modal so it shows on top of it */}
+        <AttachmentSourceSheet
+          visible={sourceSheet}
+          onCamera={() => afterSourceSheet(() => pickPhoto(true))}
+          cameraNote="Take a photo of your document"
+          onPhotos={() => afterSourceSheet(() => pickPhoto(false))}
+          onFiles={() => afterSourceSheet(pickPdf)}
+          onClose={() => setSourceSheet(false)}
+        />
       </Modal>
     </View>
   );
@@ -503,6 +519,8 @@ const styles = StyleSheet.create({
   dropdownItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth },
   chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 7 },
   chip: { borderWidth: 1, borderRadius: 18, paddingHorizontal: 13, paddingVertical: 8 },
+  addFile: { flexDirection: 'row', alignItems: 'center', paddingVertical: moderateScale(8) },
+  addFileText: { fontWeight: '700', fontSize: moderateScale(13) },
   fileName: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: moderateScale(8) },
   error: { color: '#DC2626', fontSize: moderateScale(13), marginBottom: 8 },

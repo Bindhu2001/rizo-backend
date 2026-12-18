@@ -191,6 +191,9 @@ const HomeScreen = ({ navigation, route }) => {
         NotificationManager.forceCheck();
         // edited by Bindhu 28-11-2026: back in the app — fresh schedule too (forceFetch), then the button again // end
         if (userRef.current) refreshShiftReminders(userRef.current.user_id, { forceFetch: true }).then(() => fetchStatus());
+        // edited by Bindhu 18-12-2026: back in the app — the device check too, so a phone whose device was reset (or
+        // whose login was taken to another phone) is signed out without a pull-to-refresh (services/EmployeeSync.js)
+        if (userRef.current) syncEmployeeDetails(userRef.current, navigation).then((updated) => { if (updated) setUser(updated); });
       }
     });
     return () => sub.remove();

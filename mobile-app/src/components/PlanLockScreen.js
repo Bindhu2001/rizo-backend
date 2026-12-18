@@ -7,9 +7,7 @@ import CustomAlert from './CustomAlert';
 import { moderateScale, SHADOWS, COLORS } from './Theme'; // main button deep purple in both themes, like the app's other buttons
 import { useTheme } from './ThemeContext';
 import { loadMenuAccess } from '../services/MenuAccess';
-import { clearUserSession } from '../services/LocalDB';
-import NotificationManager from '../services/NotificationManager';
-import { auditSignOut } from '../services/AuditTrail';
+import { signOutApp } from '../services/SignOut';
 
 // The whole app while the company has no active plan (services/MenuAccess.js planLock): no plan at all, or the
 // plan / trial and its grace are over. Nothing else opens — Check In / Out included. The employee stays signed in;
@@ -57,12 +55,8 @@ const PlanLockScreen = ({ lock, user, navigation }) => {
     type: 'warning', title: 'Sign Out', message: 'Are you sure you want to sign out from your account?',
     buttons: [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign Out', style: 'destructive', onPress: async () => {
-        await auditSignOut();
-        await NotificationManager.unregisterToken(user?.user_id);
-        await clearUserSession();
-        navigation.replace('Login');
-      } },
+      // edited by Bindhu 18-12-2026: the app's one sign-out (services/SignOut.js)
+      { text: 'Sign Out', style: 'destructive', onPress: () => signOutApp(navigation, user?.user_id) },
     ],
   });
 

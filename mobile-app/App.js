@@ -55,6 +55,7 @@ import { ThemeProvider, useTheme } from './src/components/ThemeContext';
 import { initDB, getLoggedUser, clearUserSession } from './src/services/LocalDB';
 import * as SQLite from 'expo-sqlite';
 import NotificationManager from './src/services/NotificationManager';
+import { signOutApp, SigningOutCover } from './src/services/SignOut';
 import * as Notifications from 'expo-notifications';
 
 const Tab = createBottomTabNavigator();
@@ -71,6 +72,34 @@ const Stack = createNativeStackNavigator();
 // The app's navigation (NavigationContainer in AppContent). Here, not inside AppContent, so the bottom tabs' offline
 // box (TabNavigator) can use it too — edited by Bindhu 16-12-2026
 const navigationRef = React.createRef();
+
+// edited by Bindhu 18-12-2026: a quick double tap on a page's back arrow (during its slide) went Back twice — Leave →
+// Requests → Home in one go (user 2026-12-18: "back moves 2 times"). On the app's page stack a Back within
+// QUICK_BACK_MS of the one before is ignored, from every source alike (back arrows, Android back, swipe-back).
+// Only the page stack's own Back: sign-out (reset), replace, popTo (offline Back to Home) and tab switches go ahead.
+// The iPhone's finished swipe-back (and the native header back) reaches here as POP after the page has already gone
+// on screen: never ignored (that would leave the screen and the stack out of step), but it counts as the last Back,
+// so a quick tap on the next page's back arrow right after it is ignored.
+// The time is taken from the stack itself (notePageCount, on every state change: fewer pages = a page left), never
+// here: React Navigation's canGoBack() asks this same function, and Android's back button asks it right before going
+// back — counting that as a Back would have ignored the real one.
+const QUICK_BACK_MS = 450;
+let lastBackAt = 0;
+let lastPageCount = null;
+const notePageCount = (state) => {
+  const count = state?.routes?.length;
+  if (typeof count !== 'number') return;
+  if (lastPageCount != null && count < lastPageCount) lastBackAt = Date.now();
+  lastPageCount = count;
+};
+const ignoreQuickSecondBack = (original) => ({
+  getStateForAction(state, action, options) {
+    const next = original.getStateForAction(state, action, options);
+    // A Back that would go somewhere, right after the last one: handled, nothing changes. Nowhere to go = as before.
+    if (action.type === 'GO_BACK' && next !== null && Date.now() - lastBackAt < QUICK_BACK_MS) return state;
+    return next;
+  },
+});
 
 // Back to Home on a tab's offline box (TabNavigator): the tab page slides out to the right and Home comes in from the
 // left, as long and as smooth as the pages' own slides (components/InnerPages.js). The slide is always set on the
@@ -183,12 +212,8 @@ function TabNavigator({ route, navigation }) {
   // A Terms & Privacy version this employee hasn't agreed to yet (every company, services/TermsConsent.js)
   if (termsDue) {
     // Disagree = the usual sign-out (as Profile > Sign Out)
-    const signOut = async () => {
-      await auditSignOut();
-      await NotificationManager.unregisterToken(userId);
-      await clearUserSession();
-      navigation.replace('Login');
-    };
+    // edited by Bindhu 18-12-2026: the app's one sign-out (services/SignOut.js) — never runs twice
+    const signOut = () => signOutApp(navigation, userId);
     return <TermsScreen user={route.params?.user} onSignOut={signOut} initialDoc={termsDue.doc} />;
   }
 
@@ -362,6 +387,7 @@ function AppContent() {
       <NavigationContainer
         ref={navigationRef}
         onStateChange={(state) => {
+          notePageCount(state); // a page left: the quick second Back is ignored (ignoreQuickSecondBack)
           const route = state?.routes[state.index];
           let currentName = route?.name;
           let currentState = route?.state;
@@ -376,6 +402,7 @@ function AppContent() {
       >
         <Stack.Navigator
           initialRouteName="Splash"
+          UNSTABLE_router={ignoreQuickSecondBack}
           // Every page slides in from the right and Back slides it out to the right, the same on Android and iOS
           // (user 2026-12-15; Android used to zoom). ios_from_right is the iPhone's own push (unchanged there, swipe-back
           // kept) and the same slide on Android.
@@ -423,6 +450,7 @@ function AppContent() {
       </NavigationContainer>
       <HrFloatingButton currentRoute={currentRoute} navigationRef={navigationRef} />
       <OfflineBanner currentRoute={currentRoute} onBarVisibleChange={setOfflineBarVisible} onStatusChange={setNetworkStatus} />
+      <SigningOutCover />
     </OfflineBarContext.Provider>
     </OfflineStatusContext.Provider>
   );

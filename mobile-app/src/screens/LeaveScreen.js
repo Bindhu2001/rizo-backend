@@ -24,7 +24,8 @@ import { useAttachmentOpener } from '../components/ImagePreview';
 import { pickPhotoAttachment, takePhotoAttachment, MAX_ATTACHMENT_BYTES } from '../services/AttachmentPicker';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-import { API_ENDPOINTS, IMAGE_ROOT } from '../constants/Config';
+import { API_ENDPOINTS, IMAGE_ROOT, revampFileUrl } from '../constants/Config';
+import { LeaveApprovalsApi } from '../services/RevampApi';
 import { FilterBar, ALL, valueFilterOptions, monthOf, rangeInMonth, fmtMonth } from '../components/EssUi';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
 import { useSwipeBackToMainView } from '../components/useSwipeBack';
@@ -131,9 +132,17 @@ const HistoryCard = ({ item, onCancel, cancelling, userId }) => {
   const canCancel = isCancellableStatus(norm) && !attendanceLocked;
   const fileName = (item.file_name || '').split(',')[0].trim();
 
-  // A photo opens in the app, a PDF outside it (components/ImagePreview.js)
+  // A photo and a PDF both open in the app (components/ImagePreview.js)
   const { open: openFile, viewer } = useAttachmentOpener();
   const openAttachment = () => {
+    // A document uploaded on the website (/uploads/...: by HR or on the web login) is on the new server behind its
+    // login: saved with the app's token, then shown in the app (edited by Bindhu 18-12-2026)
+    if (fileName.startsWith('/uploads/') && item.leave_id) {
+      const ext = ((fileName.split('?')[0].match(/\.([A-Za-z0-9]+)$/) || [])[1] || '').toLowerCase();
+      const label = decodeURIComponent(fileName.split('/').pop() || 'Document');
+      openFile(revampFileUrl(fileName), label, () => LeaveApprovalsApi.document(item.leave_id, 0, `leave_${item.leave_id}_0${ext ? `.${ext}` : ''}`));
+      return;
+    }
     openFile(`${IMAGE_ROOT}/leaveupload/${companyFolder(userId)}/${fileName}`, fileName);
   };
 

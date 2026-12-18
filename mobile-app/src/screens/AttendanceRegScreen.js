@@ -60,6 +60,7 @@ const REASONS = [
   'Power Outage',
   'Late Due to Traffic',
   'Medical Emergency',
+  'Other Branch Visit', // edited by Bindhu 18-12-2026: user 2026-12-18, after Medical Emergency
   'Other',
 ];
 
@@ -809,12 +810,14 @@ const AttendanceRegScreen = ({ navigation, route }) => {
   const swipeBack = useSwipeBackToMainView(view === 'FORM' || view === 'SUCCESS', () => setView('MAIN'), 'MAIN');
   useEffect(() => {
     const onBack = () => {
+      // edited by Bindhu 18-12-2026: only while this is the page on screen (not under a page opened above it)
+      if (!navigation.isFocused()) return false;
       if (view === 'FORM' || view === 'SUCCESS') { setView('MAIN'); return true; }
       return false;
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [view]);
+  }, [view, navigation]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -922,7 +925,10 @@ const AttendanceRegScreen = ({ navigation, route }) => {
         direction,
         dates: selectedDay.date,
         log_time: logTime,
-        remarks: remarks,
+        // edited by Bindhu 18-12-2026: the server keeps only the remarks (employee_regularaization.C3, varchar(100)),
+        // so the chosen reason goes in front of them — "Other Branch Visit - Went to Kochi branch" — and the approver
+        // (app + web) sees it, for every reason alike (user 2026-12-18). Longest: 19 + 3 + 50 = 72 characters.
+        remarks: `${reason} - ${remarks.trim()}`,
       };
       const res = await axios.post(API_ENDPOINTS.REGULARISE, payload, { timeout: 10000 });
       if (res.data?.success === 1 || res.data?.success === true) {

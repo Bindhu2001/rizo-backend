@@ -17,6 +17,7 @@ import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the f
 import KeyboardDoneBar, { doneBarId, useKeyboardVisible } from '../components/KeyboardDoneBar';
 import SignupExtraDetails, { EMPTY_SIGNUP_DETAILS, documentPayload, signupRows } from '../components/SignupExtraDetails';
 import SignupScan from '../components/SignupScan';
+import AttachmentSourceSheet from '../components/AttachmentSourceSheet';
 import { useTheme } from '../components/ThemeContext';
 import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import InnerPages from '../components/InnerPages';
@@ -688,6 +689,7 @@ const SignupScreen = ({ navigation }) => {
     else navigation.goBack();
   };
 
+  const afterPicSheet = (pick) => { setShowPicModal(false); setTimeout(pick, Platform.OS === 'ios' ? 450 : 0); };
   const pickImage = async (useCamera = false) => {
     const { status } = useCamera
       ? await ImagePicker.requestCameraPermissionsAsync()
@@ -1087,35 +1089,20 @@ const SignupScreen = ({ navigation }) => {
       <CustomAlert config={alertCfg} onClose={() => setAlertCfg(null)} />
 
       {/* ── Photo Modal ── */}
-      <Modal visible={showPicModal} transparent statusBarTranslucent animationType="slide" onRequestClose={() => setShowPicModal(false)}>
-        <View style={[st.modalOverlay, { backgroundColor: theme.sheetOverlay }]}>
-          <View style={[st.modalSheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
-            <View style={[st.modalHandle, { backgroundColor: theme.border }]} />
-            <Text style={[st.modalTitle, { color: theme.textMuted }]}>Profile Photo</Text>
-            <TouchableOpacity style={st.modalRow} onPress={() => pickImage(true)}>
-              <Image source={require('../../assets/signup/camera-01.png')} style={{ width: 22, height: 22, tintColor: theme.text }} resizeMode="contain" />
-              <Text style={[st.modalRowText, { color: theme.text }]}>Take a Photo</Text>
-            </TouchableOpacity>
-            <View style={[st.modalDivider, { backgroundColor: theme.divider }]} />
-            <TouchableOpacity style={st.modalRow} onPress={() => pickImage(false)}>
-              <Image source={require('../../assets/signup/upload-04.png')} style={{ width: 22, height: 22, tintColor: theme.text }} resizeMode="contain" />
-              <Text style={[st.modalRowText, { color: theme.text }]}>Choose from Gallery</Text>
-            </TouchableOpacity>
-            {photoUri && (
-              <>
-                <View style={[st.modalDivider, { backgroundColor: theme.divider }]} />
-                <TouchableOpacity style={st.modalRow} onPress={() => { setPhotoUri(null); setPhotoBase64(''); setShowPicModal(false); }}>
-                  <Trash2 size={22} color="#DC2626" />
-                  <Text style={[st.modalRowText, { color: '#DC2626' }]}>Remove Photo</Text>
-                </TouchableOpacity>
-              </>
-            )}
-            <TouchableOpacity style={[st.modalCloseBtn, { borderColor: theme.border }]} onPress={() => setShowPicModal(false)}>
-              <Text style={[st.modalCloseText, { color: theme.text }]}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      {/* The same chooser as Leave request › Add file: icon boxes with a note under each (edited by Bindhu 18-12-2026).
+          The sheet closes first, then the camera / Photos opens (iOS cannot open it over a closing sheet). */}
+      <AttachmentSourceSheet
+        visible={showPicModal}
+        title="Profile Photo"
+        onCamera={() => afterPicSheet(() => pickImage(true))}
+        cameraNote="Take a selfie with the camera"
+        onPhotos={() => afterPicSheet(() => pickImage(false))}
+        photoNote="Pick a picture from your Photos"
+        onRemove={photoUri ? () => { setPhotoUri(null); setPhotoBase64(''); setShowPicModal(false); } : undefined}
+        removeLabel="Remove Photo"
+        removeNote="Remove the current profile photo"
+        onClose={() => setShowPicModal(false)}
+      />
 
       {/* ── DOB Picker ── */}
       {showDobPicker && (

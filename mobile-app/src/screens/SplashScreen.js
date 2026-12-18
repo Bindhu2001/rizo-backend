@@ -6,7 +6,8 @@ import * as Haptics from 'expo-haptics';
 import { getLoggedUser } from '../services/LocalDB';
 import { refreshCompanyFeatures } from '../services/CompanyFeatures';
 import { loadPunchConfig, warmUpLocation } from '../services/PunchPrefetch';
-import { checkTerms, waitTermsCheck } from '../services/TermsConsent';
+import { checkTerms, waitTermsCheck, termsOwed } from '../services/TermsConsent';
+import { signOutApp } from '../services/SignOut';
 import { useTheme } from '../components/ThemeContext';
 import { SCREEN_WIDTH } from '../components/Theme';
 
@@ -86,7 +87,15 @@ const SplashScreen = ({ navigation }) => {
           if (user && user.user_id) {
             // The Terms check gets at most 2.5 s more (usually done during the animation); slower = Home opens and the
             // agree screen, if needed, follows once the answer comes
-            await waitTermsCheck(termsCheck || checkTerms(user.user_id), 2500);
+            const check = termsCheck || checkTerms(user.user_id);
+            const answered = await waitTermsCheck(check, 2500);
+            // edited by Bindhu 18-12-2026: a Terms version still to agree on this phone and the server not answering
+            // (offline) = signed out to the Login page, never Home (services/TermsConsent.js termsOwed). A slow answer
+            // is waited for first (the request gives up on its own after 15 s), so a slow network isn't taken as offline.
+            if (!answered && await termsOwed(user.user_id) && !(await check)) {
+              await signOutApp(navigation, user.user_id); // the app's one sign-out; opens the sign-in page
+              return;
+            }
             navigation.replace('Main', { user });
           } else {
             navigation.replace('Login');

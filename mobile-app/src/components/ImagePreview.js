@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { View, Image, Modal, TouchableOpacity, ActivityIndicator, StyleSheet, Linking, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Sharing from 'expo-sharing';
+import * as FileSystem from 'expo-file-system/legacy';
+import PdfViewerModal from './PdfViewerModal';
 import { X } from 'lucide-react-native';
 import { Text } from './AppText';
 import { moderateScale } from './Theme';
@@ -56,21 +58,77 @@ const SHARE_TYPES = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
-// open(url, title, download?): a photo shows in the viewer, anything else opens outside the app. A photo that cannot
-// be loaded in the app also opens outside it, as it did before the viewer.
+// edited by Bindhu 18-12-2026: a PDF opens inside the app too (components/PdfViewerModal.js, as payslips do), not in
+// the browser (user 2026-12-18: leave / expense PDFs opened in the browser, an expense one on a sign-in page). The
+// app downloads it first (with the login token when `download` is given), so a file behind the website's sign-in is
+// never sent to the browser; something that isn't a PDF (a sign-in page) = could not open. File names in links are
+// URL-encoded: a picked PDF keeps its own name ("Bill (1).pdf"), and the space broke the link.
+export const isPdfName = (nameOrUrl) => /\.pdf$/i.test(String(nameOrUrl || '').split('?')[0].trim());
+
+// Each path part encoded once (already-encoded ones are left as they are); the query is kept as given
+export const encodeFileUrl = (url) => {
+  const s = String(url || '').trim();
+  const m = s.match(/^(https?:\/\/[^/]+)(\/[^?]*)?(\?.*)?$/i);
+  if (!m) return s;
+  const path = (m[2] || '').split('/').map((part) => {
+    try { return encodeURIComponent(decodeURIComponent(part)); } catch (_) { return encodeURIComponent(part); }
+  }).join('/');
+  return `${m[1]}${path}${m[3] || ''}`;
+};
+
+// A plain link saved into the cache folder; its file uri. Throws when it can't be downloaded.
+export const downloadPlain = async (url) => {
+  const name = `attachment_${String(url).split('?')[0].split('/').pop() || 'file'}`.replace(/[^A-Za-z0-9._-]/g, '_');
+  const dest = `${FileSystem.cacheDirectory}${name}`;
+  await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => {});
+  const res = await FileSystem.downloadAsync(url, dest);
+  if (res.status !== 200) {
+    await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => {});
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return res.uri;
+};
+
+// Starts with "%PDF" (base64 JVBER): a real PDF, not a sign-in / error page saved under the file's name
+export const isPdfFile = async (uri) => {
+  try {
+    const head = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64, position: 0, length: 8 });
+    return head.startsWith('JVBER');
+  } catch (_) {
+    return false;
+  }
+};
+
+// open(url, title, download?): a photo shows in the photo viewer and a PDF in the app's PDF viewer; anything else
+// (Word, Excel) opens outside the app. A photo that cannot be loaded in the app also opens outside it.
 // download: for a file the server shows only to a signed-in user (a website upload) — an async function that saves
-// it with the login token and returns the local file uri (services/RevampApi.js). A photo is then shown from that
-// file; a PDF / Word file goes to the phone's viewer apps (as Profile › Documents does).
+// it with the login token and returns the local file uri (services/RevampApi.js). A photo / PDF is then shown from
+// that file; a Word / Excel file goes to the phone's viewer apps.
 // Render `viewer` next to the button (inside the same Modal, if the button is in one) so it shows on top.
 // busy: a download is running (show a spinner on the button).
 export const useAttachmentOpener = (onFail) => {
   const [preview, setPreview] = useState(null); // { uri, title, outside: link to open instead if it can't load }
+  const [pdf, setPdf] = useState(null); // { uri, title }: a PDF shown inside the app
   const [busy, setBusy] = useState(false);
   const fail = () => onFail && onFail();
   const openOutside = (url) => Linking.openURL(url).catch(fail);
-  const open = async (url, title, download) => {
-    if (!url || busy) return;
+  const open = async (rawUrl, title, download) => {
+    if (!rawUrl || busy) return;
+    const url = encodeFileUrl(rawUrl);
     const name = title || 'Attachment';
+    if (isPdfName(url)) {
+      setBusy(true);
+      try {
+        const fileUri = download ? await download() : await downloadPlain(url);
+        if (!(await isPdfFile(fileUri))) { fail(); return; }
+        setPdf({ uri: fileUri, title: name });
+      } catch (_) {
+        fail();
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (!download) {
       if (isImageName(url)) { setPreview({ uri: url, title: name, outside: url }); return; }
       openOutside(url);
@@ -89,12 +147,21 @@ export const useAttachmentOpener = (onFail) => {
       setBusy(false);
     }
   };
+  const sharePdf = async () => {
+    if (!pdf?.uri) return;
+    try {
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(pdf.uri, { mimeType: 'application/pdf', UTI: '.pdf', dialogTitle: pdf.title });
+    } catch (_) {}
+  };
   const viewer = (
-    <ImagePreviewModal
-      preview={preview}
-      onClose={() => setPreview(null)}
-      onError={() => { const url = preview?.outside; setPreview(null); if (url) openOutside(url); else fail(); }}
-    />
+    <>
+      <ImagePreviewModal
+        preview={preview}
+        onClose={() => setPreview(null)}
+        onError={() => { const url = preview?.outside; setPreview(null); if (url) openOutside(url); else fail(); }}
+      />
+      <PdfViewerModal visible={!!pdf} uri={pdf?.uri} title={pdf?.title || ''} onClose={() => setPdf(null)} onShare={sharePdf} />
+    </>
   );
   return { open, viewer, busy };
 };

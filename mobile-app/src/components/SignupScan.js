@@ -5,6 +5,7 @@ import { Text, badgeBg, iconColor, iconOnPurple } from './AppText';
 import { moderateScale } from './Theme';
 import { useTheme } from './ThemeContext';
 import { pickPhotoAttachment, takePhotoAttachment } from '../services/AttachmentPicker';
+import AttachmentSourceSheet from './AttachmentSourceSheet';
 import { SCANS, SCAN_LABELS, canScanAtSignup, planScan, readSignupPhoto, scanError, scannedDocument } from '../services/SignupScan';
 
 // A "Scan …" button of the sign-up (services/SignupScan.js): photo -> read -> the empty boxes filled, and a note saying
@@ -80,20 +81,17 @@ const SignupScan = ({ scan, companyCode, now, onFill, onDocument, allow }) => {
         </View>
       )}
 
-      <Modal visible={choosing} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setChoosing(false)}>
-        <TouchableOpacity style={[s.overlay, { backgroundColor: theme.modalOverlay }]} activeOpacity={1} onPress={() => setChoosing(false)}>
-          <View style={[s.sheet, { backgroundColor: theme.card }]}>
-            <Text style={[s.sheetTitle, { color: theme.text }]}>{spec.button}</Text>
-            {[['Take Photo', Camera, takePhotoAttachment], ['Photo Library', ImageIcon, pickPhotoAttachment]].map(([label, Icon, pick]) => (
-              <TouchableOpacity key={label} style={[s.row, { borderColor: theme.border }]} onPress={() => choose(pick)} accessibilityLabel={label}>
-                <Icon color={iconColor(PURPLE, theme)} size={20} />
-                <Text style={[s.rowText, { color: theme.text }]}>{label}</Text>
-              </TouchableOpacity>
-            ))}
-            <Text style={[s.hint, { color: theme.textMuted }]}>Use a clear photo with no glare. It is read to fill this form and is not kept by the reader.</Text>
-          </View>
-        </TouchableOpacity>
-      </Modal>
+      {/* The same chooser as Leave request › Add file: icon boxes with a note under each (edited by Bindhu 18-12-2026) */}
+      <AttachmentSourceSheet
+        visible={choosing}
+        title={spec.button}
+        onCamera={() => choose(takePhotoAttachment)}
+        cameraNote="Take a photo of your document"
+        onPhotos={() => choose(pickPhotoAttachment)}
+        photoNote="Pick a photo of your document"
+        hint="Use a clear photo with no glare. It is read to fill this form and is not kept by the reader."
+        onClose={() => setChoosing(false)}
+      />
     </View>
   );
 };

@@ -23,10 +23,9 @@ import { COLORS, SHADOWS, moderateScale, KEYBOARD_AVOID_BEHAVIOR } from '../comp
 import { useFooterPadding } from '../components/KeyboardDoneBar';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the focused field above the keyboard
-import { clearUserSession, getLocalUser } from '../services/LocalDB';
+import { getLocalUser } from '../services/LocalDB';
 import { syncEmployeeDetails } from '../services/EmployeeSync';
-import NotificationManager from '../services/NotificationManager';
-import { auditSignOut } from '../services/AuditTrail';
+import { signOutApp } from '../services/SignOut';
 import { isRemindersEnabled, setRemindersEnabled } from '../services/ShiftReminders';
 import { AnnouncementsApi, DocumentsApi } from '../services/RevampApi';
 import { useMenuAccess, planBlock, BLURRED_MESSAGE, BLURRED_NOTE } from '../services/MenuAccess';
@@ -35,7 +34,8 @@ import { useRizoNew } from '../services/CompanyFeatures';
 import { usePhotoSource, retryPhoto } from '../services/photoSource';
 import { useTheme } from '../components/ThemeContext';
 import AssetsDocuments from '../components/AssetsDocuments';
-import { ImagePreviewModal } from '../components/ImagePreview';
+import { ImagePreviewModal, downloadPlain, encodeFileUrl, isPdfFile } from '../components/ImagePreview';
+import PdfViewerModal from '../components/PdfViewerModal';
 import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import InnerPages from '../components/InnerPages';
 
@@ -231,6 +231,7 @@ const ProfileScreen = ({ navigation, route }) => {
   // Other Details > Documents: the one being opened, and an image document shown in the app
   const [docBusy, setDocBusy] = useState(null);
   const [docPreview, setDocPreview] = useState(null); // { uri, title }
+  const [docPdf, setDocPdf] = useState(null); // { uri, title }: a PDF document in the app's viewer
   const DOC_TYPES = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
   // A website file (/uploads/...) is downloaded with the login, then an image is shown here and anything else
   // (PDF, Word...) opens in a viewer app. A full link or an old-server path (public) opens directly.
@@ -241,6 +242,17 @@ const ProfileScreen = ({ navigation, route }) => {
     const ext = ((file.split('?')[0].match(/\.([A-Za-z0-9]+)$/) || [])[1] || '').toLowerCase();
     const isImage = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext);
     try {
+      // A PDF opens in the app's own viewer (Download button there), never another app / the browser
+      // (edited by Bindhu 18-12-2026). Something that isn't a real PDF (a sign-in page) = could not open.
+      if (ext === 'pdf') {
+        setDocBusy(doc.id);
+        const uri = file.startsWith('/uploads/')
+          ? await DocumentsApi.download(doc.id, `document_${doc.id}.pdf`)
+          : await downloadPlain(encodeFileUrl(/^https?:\/\//i.test(file) ? file : `${IMAGE_ROOT}/${file.replace(/^\/+/, '')}`));
+        if (!(await isPdfFile(uri))) throw new Error('not a PDF');
+        setDocPdf({ uri, title });
+        return;
+      }
       if (file.startsWith('/uploads/')) {
         setDocBusy(doc.id);
         const uri = await DocumentsApi.download(doc.id, `document_${doc.id}${ext ? `.${ext}` : ''}`);
@@ -301,6 +313,9 @@ const ProfileScreen = ({ navigation, route }) => {
   // otherwise let the system/navigator handle it (closes app or pops stack).
   useEffect(() => {
     const onBack = () => {
+      // edited by Bindhu 18-12-2026: only while Profile is the page on screen. As a bottom tab it stays open behind
+      // other pages, and a section left open here took their back press (the page on screen didn't move)
+      if (!navigation.isFocused()) return false;
       if (section) { setSection(null); return true; }
       return false;
     };
@@ -364,12 +379,8 @@ const ProfileScreen = ({ navigation, route }) => {
       if (ok) {
         showAlert('success', 'Password Reset', 'Your password has been reset successfully. You will be logged out.', [
           {
-            text: 'OK', onPress: async () => {
-              await auditSignOut();
-              await NotificationManager.unregisterToken(user.user_id);
-              await clearUserSession();
-              navigation.replace('Login');
-            }
+            // edited by Bindhu 18-12-2026: the app's one sign-out (services/SignOut.js) — never runs twice
+            text: 'OK', onPress: () => signOutApp(navigation, user.user_id)
           },
         ]);
       } else {
@@ -385,7 +396,8 @@ const ProfileScreen = ({ navigation, route }) => {
   const handleLogout = () => {
     showAlert('warning', 'Sign Out', 'Are you sure you want to sign out from your account?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign Out', style: 'destructive', onPress: async () => { await auditSignOut(); await NotificationManager.unregisterToken(user?.user_id); await clearUserSession(); navigation.replace('Login'); } },
+      // edited by Bindhu 18-12-2026: the app's one sign-out (services/SignOut.js) — a second tap no longer signs out twice
+      { text: 'Sign Out', style: 'destructive', onPress: () => signOutApp(navigation, user?.user_id) },
     ]);
   };
 
@@ -560,6 +572,19 @@ const ProfileScreen = ({ navigation, route }) => {
           preview={docPreview}
           onClose={() => setDocPreview(null)}
           onError={() => { setDocPreview(null); showAlert('error', 'Document', 'Could not open this document. Please try again.'); }}
+        />
+        {/* A PDF document, shown in the app; Download saves / shares the file */}
+        <PdfViewerModal
+          visible={!!docPdf}
+          uri={docPdf?.uri}
+          title={docPdf?.title || 'Document'}
+          onClose={() => setDocPdf(null)}
+          onShare={async () => {
+            if (!docPdf?.uri) return;
+            try {
+              if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(docPdf.uri, { mimeType: 'application/pdf', UTI: '.pdf', dialogTitle: docPdf.title });
+            } catch (_) {}
+          }}
         />
       </>
     ));

@@ -84,7 +84,8 @@ const CustomAlert = ({ config, onClose }) => {
           </View>
 
           {/* Title */}
-          <Text onTint style={[s.title, { color: titleColor }]}>{title}</Text>
+          {/* edited by Bindhu 18-12-2026: no title = only the message (the offline sign-in / Terms note, user 2026-12-18) */}
+          {!!title && <Text onTint style={[s.title, { color: titleColor }]}>{title}</Text>}
 
           {/* Message */}
           {!!message && <Text style={[s.message, { color: theme.textLight }]}>{message}</Text>}

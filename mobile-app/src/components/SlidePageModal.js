@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Modal, PanResponder, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Modal, PanResponder, View, useWindowDimensions } from 'react-native';
 
 // A full-screen page kept in a Modal (Visits: Going to Meet, My Client Visits) that slides in from the right and
 // Back slides it out to the right, like every other page (App.js), on Android and iOS. A Modal's own "slide" comes
@@ -19,7 +19,7 @@ import { Animated, Easing, Modal, PanResponder, useWindowDimensions } from 'reac
 
 const OPEN_MS = 320;
 const CLOSE_MS = 260;
-const EDGE = 30; // a back swipe starts this close to the left edge, like the iPhone's own
+const EDGE_STRIP = 16; // a back swipe starts on this strip at the left edge (left of the back arrows)
 const STUCK_MS = 600; // onRequestClose did not close it: bring the page back
 
 const SlidePageModal = ({ visible, onRequestClose, children }) => {
@@ -85,11 +85,14 @@ const SlidePageModal = ({ visible, onRequestClose, children }) => {
       });
     };
     pan.current = PanResponder.create({
-      // Only a drag to the right that starts at the left edge; taps and other drags go to the page as before
-      onMoveShouldSetPanResponderCapture: (_, g) => {
+      // edited by Bindhu 18-12-2026: only on the thin strip at the left edge (EDGE_STRIP, drawn over the page) — it
+      // used to watch every drag on the whole page, and a page in it sometimes didn't scroll (user 2026-12-18, the
+      // Terms text on iOS and Android). Every drag outside the strip is the page's own.
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) => {
         if (swiping.current || !live.current.visible || !presented.current) return false;
         startX = g.moveX - g.dx;
-        return startX <= EDGE && g.dx > 10 && g.dx > Math.abs(g.dy) * 2;
+        return g.dx > 8 && g.dx > Math.abs(g.dy);
       },
       onPanResponderGrant: () => { swiping.current = true; x.stopAnimation(); },
       onPanResponderMove: (_, g) => {
@@ -112,8 +115,11 @@ const SlidePageModal = ({ visible, onRequestClose, children }) => {
       onRequestClose={onRequestClose}
       onShow={() => { presented.current = true; x.setValue(width); slideIn(); }}
     >
-      <Animated.View style={{ flex: 1, transform: [{ translateX: x }] }} {...pan.current.panHandlers}>
+      <Animated.View style={{ flex: 1, transform: [{ translateX: x }] }}>
         {lastPage.current}
+        {/* The swipe-back strip: only this thin edge, never over the page */}
+        {/* collapsable={false}: Android drops a view that draws nothing, and then the strip would never get the swipe */}
+        <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: EDGE_STRIP }} collapsable={false} {...pan.current.panHandlers} />
       </Animated.View>
     </Modal>
   );

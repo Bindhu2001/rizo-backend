@@ -22,7 +22,7 @@ import { useTheme } from './ThemeContext';
 
 const SLIDE_MS = 320;
 const UNDER_SHIFT = 0.3; // the page underneath moves this much of the width, like the iPhone's own page slide
-const EDGE = 30; // a back swipe starts this close to the left edge, like the iPhone's own
+const EDGE_STRIP = 16; // a back swipe starts on this strip at the left edge (left of the back arrows)
 const STUCK_MS = 600; // onBack did not change the page: bring the page back
 
 const InnerPages = ({ pageKey, depth = 0, swipeBack, children }) => {
@@ -103,11 +103,14 @@ const InnerPages = ({ pageKey, depth = 0, swipeBack, children }) => {
       });
     };
     pan.current = PanResponder.create({
-      // Only a drag to the right that starts at the left edge; taps and other drags go to the page as before
-      onMoveShouldSetPanResponderCapture: (_, g) => {
+      // edited by Bindhu 18-12-2026: only on the thin strip at the left edge (EDGE_STRIP, drawn over the page while a
+      // swipe back is possible) — it used to watch every drag on the whole page, and the forms (Apply Leave...)
+      // sometimes didn't scroll (user 2026-12-18). Every drag outside the strip is the page's own.
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) => {
         if (!live.current.swipeBack || move.current || swipe.current) return false;
         startX = g.moveX - g.dx;
-        return startX <= EDGE && g.dx > 10 && g.dx > Math.abs(g.dy) * 2;
+        return g.dx > 8 && g.dx > Math.abs(g.dy);
       },
       onPanResponderGrant: () => {
         const { swipeBack: sb, width: w, key: k } = live.current;
@@ -149,7 +152,12 @@ const InnerPages = ({ pageKey, depth = 0, swipeBack, children }) => {
     </Animated.View>
   );
   const root = (content) => (
-    <View style={[s.root, { backgroundColor: theme.bg }]} {...pan.current.panHandlers}>{content}</View>
+    <View style={[s.root, { backgroundColor: theme.bg }]}>
+      {content}
+      {/* The swipe-back strip: only while a swipe back is possible, only this thin edge */}
+      {/* collapsable={false}: Android drops a view that draws nothing, and then the strip would never get the swipe */}
+      {!!swipeBack && <View style={s.edgeStrip} collapsable={false} {...pan.current.panHandlers} />}
+    </View>
   );
 
   const m = move.current;
@@ -167,6 +175,7 @@ const InnerPages = ({ pageKey, depth = 0, swipeBack, children }) => {
 
 const s = StyleSheet.create({
   root: { flex: 1, overflow: 'hidden' },
+  edgeStrip: { position: 'absolute', left: 0, top: 0, bottom: 0, width: EDGE_STRIP },
 });
 
 export default InnerPages;

@@ -1,13 +1,15 @@
-import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Platform } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import SlidePageModal from './SlidePageModal';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  View, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Animated, Easing, PanResponder, BackHandler,
+  useWindowDimensions,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ShieldCheck, Square, SquareCheckBig, X } from 'lucide-react-native';
 import { Text, tintBg } from './AppText';
 import CustomAlert from './CustomAlert';
 import { moderateScale, SHADOWS, COLORS } from './Theme';
 import { useTheme } from './ThemeContext';
-import { fetchTermsDocument, acceptTerms, dismissTermsForNow } from '../services/TermsConsent';
+import { fetchTermsDocument, acceptTerms, dismissTermsForNow, OFFLINE_SIGN_IN } from '../services/TermsConsent';
 
 // The whole app until the employee agrees to the current Terms & Conditions + Privacy Policy
 // (services/TermsConsent.js): the short "we collect this data" notice, links to the full texts, an unticked
@@ -20,7 +22,6 @@ import { fetchTermsDocument, acceptTerms, dismissTermsForNow } from '../services
 
 const TermsScreen = ({ user, onSignOut, initialDoc }) => {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const userId = user?.user_id;
   const [doc, setDoc] = useState(initialDoc || null);
   const [loading, setLoading] = useState(!initialDoc);
@@ -65,16 +66,14 @@ const TermsScreen = ({ user, onSignOut, initialDoc }) => {
         await load();
         setAlertCfg({ type: 'info', title: 'Updated', message: 'The terms were just updated. Please read the new version.' });
       }
-    } catch (_) {
-      setAlertCfg({
-        type: 'error',
-        title: 'Couldn’t save',
-        message: 'Please check your internet connection and try again.',
-        buttons: [
-          { text: 'Later', style: 'cancel', onPress: () => dismissTermsForNow(userId) },
-          { text: 'Try again', onPress: () => setTimeout(agree, 300) },
-        ],
-      });
+    } catch (e) {
+      // edited by Bindhu 18-12-2026: only OK, which just closes the note — the employee stays here and taps Agree
+      // again once online (user 2026-12-18: the grey "Sign Out" looked like OK and signed them out). No "Later" into
+      // Home without agreeing; signing out is only through Disagree. No connection = only the offline sentence.
+      const noConnection = !!e?.isAxiosError && !e?.response;
+      setAlertCfg(noConnection
+        ? { type: 'error', title: '', message: OFFLINE_SIGN_IN }
+        : { type: 'error', title: 'Couldn’t save', message: 'Please try again.' });
     } finally {
       setSaving(false);
     }
@@ -85,6 +84,7 @@ const TermsScreen = ({ user, onSignOut, initialDoc }) => {
   const Box = ticked ? SquareCheckBig : Square;
 
   return (
+    <View style={[s.container, { backgroundColor: theme.bg }]}>
     <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right', 'bottom']} testID="terms-screen">
       <ScrollView contentContainerStyle={s.middle} showsVerticalScrollIndicator={false}>
         <View style={[s.card, { backgroundColor: theme.card }]}>
@@ -140,35 +140,102 @@ const TermsScreen = ({ user, onSignOut, initialDoc }) => {
         </View>
       </ScrollView>
 
-      {/* The full text slides in from the right like the other pages, not up from the bottom
-          (components/SlidePageModal.js; edited by Bindhu 15-12-2026) */}
-      <SlidePageModal visible={!!full} onRequestClose={() => setFull(null)}>
-        {/* iOS: inside a sliding Modal the SafeAreaView reads a 0 top inset (title on the clock row, close button under
-            the status bar), so the top/bottom gaps come from the app-level insets, as on the Visits screens. */}
-        {!!full && (
-        <SafeAreaView
-          style={[s.container, { backgroundColor: theme.bg }, Platform.OS === 'ios' && { paddingTop: insets.top, paddingBottom: insets.bottom }]}
-          edges={Platform.OS === 'ios' ? ['left', 'right'] : ['top', 'left', 'right', 'bottom']}
-        >
-          <View style={[s.fullHeader, { borderBottomColor: theme.border }]}>
-            <Text style={[s.fullTitle, { color: theme.text }]}>{fullTitle}</Text>
-            <TouchableOpacity onPress={() => setFull(null)} accessibilityLabel="Close" hitSlop={12}>
-              <X color={theme.text} size={24} />
-            </TouchableOpacity>
-          </View>
-          <ScrollView contentContainerStyle={s.fullBody}>
-            <Text style={[s.fullText, { color: theme.text }]}>{fullText}</Text>
-            {/* At the end of the text (not pinned to the screen bottom, where a short screen could cut it off) */}
-            <TouchableOpacity style={[s.fullClose, { backgroundColor: COLORS.primaryDeep }]} onPress={() => setFull(null)} activeOpacity={0.85}>
-              <Text style={s.primaryText}>Close</Text>
-            </TouchableOpacity>
-          </ScrollView>
-        </SafeAreaView>
-        )}
-      </SlidePageModal>
+      </SafeAreaView>
+
+      {/* The full text slides in from the right like the other pages (FullTextPage below) */}
+      <FullTextPage
+        open={!!full}
+        title={fullTitle}
+        text={fullText}
+        onClose={() => setFull(null)}
+        theme={theme}
+      />
 
       <CustomAlert config={alertCfg} onClose={() => setAlertCfg(null)} />
-    </SafeAreaView>
+    </View>
+  );
+};
+
+// edited by Bindhu 18-12-2026: the full Terms / Privacy text sometimes didn't scroll (user 2026-12-18). It was in a
+// sliding Modal (SlidePageModal) whose swipe-back listened to drags over the whole page. Now it is a page laid over
+// the agree screen (no Modal window): only a thin strip at the left edge listens for the swipe-back, so every drag on
+// the text scrolls it. Close, X, Android back and the swipe from the left edge still close it, sliding out to the right.
+const EDGE_STRIP = 18;
+const FULL_OPEN_MS = 320;
+const FULL_CLOSE_MS = 260;
+
+const FullTextPage = ({ open, title, text, onClose, theme }) => {
+  const { width } = useWindowDimensions();
+  const x = useRef(new Animated.Value(width)).current;
+  const [shown, setShown] = useState(open); // on screen: open, or sliding out
+  const last = useRef({ title, text });
+  if (open) last.current = { title, text };
+  const live = useRef({});
+  live.current = { width, onClose };
+
+  useEffect(() => {
+    if (open) {
+      setShown(true);
+      Animated.timing(x, { toValue: 0, duration: FULL_OPEN_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+      return undefined;
+    }
+    let cancelled = false;
+    Animated.timing(x, { toValue: width, duration: FULL_CLOSE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true })
+      .start(() => { if (!cancelled) setShown(false); });
+    return () => { cancelled = true; };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Android back button / back gesture: close the text, not the agree screen
+  useEffect(() => {
+    if (!open) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { live.current.onClose?.(); return true; });
+    return () => sub.remove();
+  }, [open]);
+
+  const pan = useRef(null);
+  if (!pan.current) {
+    pan.current = PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) => g.dx > 8 && g.dx > Math.abs(g.dy),
+      onPanResponderGrant: () => { x.stopAnimation(); },
+      onPanResponderMove: (_, g) => { x.setValue(Math.max(0, g.dx)); },
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderRelease: (_, g) => {
+        const w = live.current.width;
+        if (g.dx + g.vx * 300 > w / 2) {
+          live.current.onClose?.(); // slides the rest of the way out (effect above)
+        } else {
+          Animated.timing(x, { toValue: 0, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.timing(x, { toValue: 0, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+      },
+    });
+  }
+
+  if (!open && !shown) return null;
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: theme.bg, transform: [{ translateX: x }] }]}>
+      <SafeAreaView style={[s.container, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right', 'bottom']}>
+        <View style={[s.fullHeader, { borderBottomColor: theme.border }]}>
+          <Text style={[s.fullTitle, { color: theme.text }]}>{last.current.title}</Text>
+          <TouchableOpacity onPress={onClose} accessibilityLabel="Close" hitSlop={12}>
+            <X color={theme.text} size={24} />
+          </TouchableOpacity>
+        </View>
+        <ScrollView contentContainerStyle={s.fullBody}>
+          <Text style={[s.fullText, { color: theme.text }]}>{last.current.text}</Text>
+          {/* At the end of the text (not pinned to the screen bottom, where a short screen could cut it off) */}
+          <TouchableOpacity style={[s.fullClose, { backgroundColor: COLORS.primaryDeep }]} onPress={onClose} activeOpacity={0.85}>
+            <Text style={s.primaryText}>Close</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+      {/* The swipe-back strip: only this thin edge, never over the text */}
+      {/* collapsable={false}: Android drops a view that draws nothing, and then the strip would never get the swipe */}
+      <View style={s.edgeStrip} collapsable={false} {...pan.current.panHandlers} />
+    </Animated.View>
   );
 };
 
@@ -193,6 +260,7 @@ const s = StyleSheet.create({
   fullTitle: { fontSize: moderateScale(18), fontWeight: '900' },
   fullBody: { padding: moderateScale(20) },
   fullText: { fontSize: moderateScale(14), lineHeight: moderateScale(21), fontWeight: '500' },
+  edgeStrip: { position: 'absolute', left: 0, top: 0, bottom: 0, width: EDGE_STRIP },
   fullClose: { borderRadius: moderateScale(16), paddingVertical: moderateScale(14), alignItems: 'center', marginTop: moderateScale(24), marginBottom: moderateScale(12) },
 });
 

@@ -15,7 +15,7 @@ import { API_ENDPOINTS } from '../constants/Config';
 import { initDB, saveUserLocally, getLocalUser } from '../services/LocalDB';
 import { auditSignIn } from '../services/AuditTrail';
 import { refreshCompanyFeatures } from '../services/CompanyFeatures';
-import { checkTerms, waitTermsCheck } from '../services/TermsConsent';
+import { checkTerms, waitTermsCheck, termsOwed, OFFLINE_SIGN_IN } from '../services/TermsConsent';
 import * as Network from 'expo-network';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTheme } from '../components/ThemeContext';
@@ -120,15 +120,20 @@ const LoginScreen = ({ navigation, route }) => {
         }
       }
 
+      // edited by Bindhu 18-12-2026: offline sign-in is refused while a Terms version is still to agree on this phone
+      // (services/TermsConsent.js termsOwed); offline is said plainly (user 2026-12-18)
+      // Offline: only the one sentence, no title (user 2026-12-18)
       const cachedUser = await getLocalUser(userId, password);
-      if (cachedUser) {
+      if (cachedUser && await termsOwed(cachedUser.user_id)) {
+        showAlert('error', '', OFFLINE_SIGN_IN);
+      } else if (cachedUser) {
         showAlert('success', 'Offline Mode', 'Logged in using cached credentials.', [
           { text: 'Continue', onPress: () => navigation.replace('Main', { user: cachedUser }) }
         ]);
+      } else if (isOnline) {
+        showAlert('error', 'Cannot Login', 'Cannot connect to server. Please check your network.');
       } else {
-        showAlert('error', 'Cannot Login', isOnline
-          ? 'Cannot connect to server. Please check your network.'
-          : 'No internet connection. Offline login failed.');
+        showAlert('error', '', OFFLINE_SIGN_IN);
       }
     } catch (error) {
       showAlert('error', 'Error', 'Something went wrong. Please try again.');

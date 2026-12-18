@@ -1,13 +1,23 @@
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_ENDPOINTS } from '../constants/Config';
-import { clearUserSession, updateUserProfileLocal } from './LocalDB';
-import NotificationManager from './NotificationManager';
-import { auditSignOut } from './AuditTrail';
+import { updateUserProfileLocal, getLoggedUser } from './LocalDB';
+import { signOutApp, isSigningOut } from './SignOut';
 
 const DEVICE_IMEI_KEY = 'DEVICE_IMEI';
 
 const safeJson = (s) => { try { return JSON.parse(s); } catch (_) { return null; } };
+
+// edited by Bindhu 18-12-2026: Reset Mobile Device (web Employee > Access) empties the server's device ID; the app
+// only signed out on a DIFFERENT ID, so the reset phone stayed signed in (user 2026-12-18, issues 10-12).
+// Now an empty server ID also signs out - but only once THIS check has seen the server hold this phone's id
+// (deviceBoundKey, set when they match; the first Home open after sign-in does it). Not from the sign-in reply: the
+// sign-in and this check can read different databases, and a company whose check never shows the saved id would be
+// signed out on every open. So a login whose id this check never shows is never signed out by an empty one.
+// One forced sign-out at a time (services/SignOut.js): Home's open + focus checks ran together and opened the sign-in
+// page twice.
+export const deviceBoundKey = (userId) => `device_bound_${String(userId || '').toUpperCase()}`;
+export const DEVICE_BOUND_PREFIX = 'device_bound_';
 
 // Fetches the latest employee record from the server.
 // Always returns full profile data (name, designation, etc.).
@@ -57,24 +67,30 @@ export const syncEmployeeDetails = async (user, navigation, skipImeiCheck = fals
           serverImei = String(rawImei);
         }
       }
+      // The server sent the field, empty: the device was reset (an older server that leaves it out = nothing known)
+      const serverEmpty = (typeof rawImei === 'string' && rawImei.trim() === '')
+        || (rawImei && typeof rawImei === 'object' && 'imei_number' in rawImei && String(rawImei.imei_number ?? '').trim() === '');
       if (serverImei === '') serverImei = null;
 
       console.log(`[Sync] Device ID: ${deviceImei} | Server ID: ${serverImei}`);
 
-      if (deviceImei && serverImei && deviceImei !== serverImei) {
-        console.log('[Sync] IMEI mismatch — forcing logout');
-        await auditSignOut();
-        await NotificationManager.unregisterToken(user.user_id);
-        await clearUserSession();
-        // Walk up to the root navigator so 'Login' (in root stack) is reachable
-        // from screens inside the Tab navigator.
-        let root = navigation;
-        while (root?.getParent?.()) root = root.getParent();
-        try {
-          root?.reset?.({ index: 0, routes: [{ name: 'Login' }] });
-        } catch (err) {
-          console.log('[Sync] reset to Login failed:', err?.message);
+      if (deviceImei && serverImei && deviceImei === serverImei) {
+        await AsyncStorage.setItem(deviceBoundKey(user.user_id), '1').catch(() => {});
+      }
+      const mismatch = !!(deviceImei && serverImei && deviceImei !== serverImei);
+      const reset = !!(deviceImei && serverEmpty
+        && (await AsyncStorage.getItem(deviceBoundKey(user.user_id)).catch(() => null)) === '1');
+
+      if (mismatch || reset) {
+        // Another check already signing out, or already signed out (a second check coming back late): nothing more
+        // The app's one sign-out (services/SignOut.js): a second check meanwhile joins it, so the sign-in page opens
+        // once. A check coming back after it finished finds nobody signed in and does nothing.
+        if (!isSigningOut()) {
+          const stillSignedIn = await getLoggedUser().catch(() => null);
+          if (!stillSignedIn?.user_id) return null;
         }
+        console.log(reset ? '[Sync] device reset by admin — forcing logout' : '[Sync] IMEI mismatch — forcing logout');
+        await signOutApp(navigation, user.user_id);
         return null;
       }
     }

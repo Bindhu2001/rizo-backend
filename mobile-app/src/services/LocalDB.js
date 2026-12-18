@@ -7,6 +7,7 @@
 
 import * as SQLite from 'expo-sqlite';
 import { clearTermsAcceptance } from './TermsConsent';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 let db = null;
 let initPromise = null;
@@ -344,6 +345,11 @@ export const clearUserSession = async () => {
   await database.runAsync(`DELETE FROM user_profile`);
   // The Terms & Privacy version agreed on this phone: the next sign-in asks the server again
   await clearTermsAcceptance();
+  // edited by Bindhu 18-12-2026: "the server held this phone's device ID" (services/EmployeeSync.js) starts again
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith('device_bound_'));
+    if (keys.length) await AsyncStorage.multiRemove(keys);
+  } catch (_) {}
 };
 
 export const getLoggedUser = async () => {

@@ -144,10 +144,11 @@ export const TeamApi = {
 
 // A file from a /api/mobile route saved into the cache folder with the login token (one fresh sign-in on a 401);
 // returns its file uri. A failure carries the HTTP status (e.response.status), like an axios error.
-const downloadToCache = async (path, fileName, failMessage) => {
+// base: REVAMP_API_URL (/api/mobile) unless given — a shared web route takes REVAMP_WEB_API_URL (/api)
+const downloadToCache = async (path, fileName, failMessage, base = REVAMP_API_URL) => {
   const dest = `${FileSystem.cacheDirectory}${fileName}`;
   await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => {});
-  const get = (token) => FileSystem.downloadAsync(`${REVAMP_API_URL}${path}`, dest, { headers: { Authorization: `Bearer ${token}` } });
+  const get = (token) => FileSystem.downloadAsync(`${base}${path}`, dest, { headers: { Authorization: `Bearer ${token}` } });
   let res = await get(await getToken());
   if (res.status === 401) res = await get(await signIn());
   if (res.status !== 200) {
@@ -229,6 +230,9 @@ export const LeaveApprovalsApi = {
   // Leaves where the caller is authorizer or approver
   queue: (empFkey) => web('get', `/leave/requests?authorizerFkey=${empFkey}&approverFkey=${empFkey}`),
   details: (id) => web('get', `/leave/requests/${id}/details`),
+  // The leave's n-th document (0 = first) uploaded on the website, saved with the login token; its file uri
+  // (edited by Bindhu 18-12-2026)
+  document: (id, n, fileName) => downloadToCache(`/leave/requests/${id}/documents/${n}`, fileName, 'Could not open the document', REVAMP_WEB_API_URL),
   // action: authorize | approve | reject | cancellation/approve | cancellation/reject
   act: (id, action, remarks) => web('post', `/leave/requests/${id}/${action}`, { remarks: remarks || '' }),
 };

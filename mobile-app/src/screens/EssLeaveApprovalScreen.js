@@ -44,6 +44,16 @@ const LABELS = {
   'cancellation/approve': 'Confirm Cancellation', 'cancellation/reject': 'Keep Leave Active',
 };
 
+// A document uploaded on the website (/uploads/...) is shown only behind the website login: it is saved with the
+// app's login token (api/leave/requests/<id>/documents/<n>), then a PDF opens in the app's viewer and a photo in
+// the photo viewer. A mobile-app upload (PHP server link) opens directly (edited by Bindhu 18-12-2026).
+const websiteDocument = (id, i, d) => {
+  const stored = String(d.href || d.name || '').trim();
+  if (!stored.startsWith('/uploads/')) return undefined;
+  const ext = ((stored.split('?')[0].match(/\.([A-Za-z0-9]+)$/) || [])[1] || '').toLowerCase();
+  return () => LeaveApprovalsApi.document(id, i, `leave_${id}_${i}${ext ? `.${ext}` : ''}`);
+};
+
 const LeaveDetails = ({ id }) => {
   const theme = useTheme();
   const [details, setDetails] = useState(null);
@@ -63,7 +73,7 @@ const LeaveDetails = ({ id }) => {
         ['Sandwich Leave', details.isSandwich ? 'Yes' : 'No'],
         details.reason ? ['Reason', details.reason] : null,
         details.documents?.length ? ['Documents', (
-          <View>{details.documents.map((d, i) => <FileLink key={i} url={revampFileUrl(d.href || d.name)} label={d.label || d.type || d.name} />)}</View>
+          <View>{details.documents.map((d, i) => <FileLink key={i} url={revampFileUrl(d.href || d.name)} label={d.label || d.type || d.name} download={websiteDocument(id, i, d)} />)}</View>
         )] : null,
       ]} />
       <Text style={[s.sectionLabel, { color: theme.textMuted }]}>LEAVE DAYS</Text>

@@ -282,12 +282,14 @@ const ExpenseScreen = ({ navigation, route }) => {
   const swipeBack = useSwipeBackToMainView(view === 'APPLY' || view === 'SUCCESS', () => setView('LIST'), 'LIST');
   useEffect(() => {
     const onBack = () => {
+      // edited by Bindhu 18-12-2026: only while this is the page on screen (not under a page opened above it)
+      if (!navigation.isFocused()) return false;
       if (view === 'APPLY' || view === 'SUCCESS') { setView('LIST'); return true; }
       return false;
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [view]);
+  }, [view, navigation]);
 
   if (!user) return null;
 

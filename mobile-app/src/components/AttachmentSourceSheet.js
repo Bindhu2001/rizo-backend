@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Modal, TouchableOpacity, StyleSheet } from 'react-native';
-import { Image as ImageIcon, FileText, Camera } from 'lucide-react-native';
+import { Image as ImageIcon, FileText, Camera, Trash2 } from 'lucide-react-native';
 import { Text, tintBg, iconOnTint } from './AppText';
 import { COLORS, moderateScale } from './Theme';
 import { useTheme } from './ThemeContext';
@@ -8,7 +8,14 @@ import { useFooterPadding } from './KeyboardDoneBar';
 
 // "Add file" chooser: Take Photo (the camera — only where the screen offers it: an expense bill, a leave document),
 // Photo Library (the Photos app) or Choose File (the Files app: PDF / JPG). cameraNote: the line under Take Photo.
-const AttachmentSourceSheet = ({ visible, onCamera, cameraNote = 'Photograph the bill with the camera', onPhotos, onFiles, onClose }) => {
+// Sign-up uses it too (edited by Bindhu 18-12-2026): title (default 'Add file'); onFiles left out = no Choose File
+// (a profile photo must be a picture); photoNote = the line under Photo Library; onRemove = a red Remove row
+// (removeLabel / removeNote); hint = a note under the options.
+const AttachmentSourceSheet = ({
+  visible, title = 'Add file', onCamera, cameraNote = 'Photograph the bill with the camera', onPhotos,
+  photoNote = 'Pick a picture from your Photos', onFiles, onClose,
+  onRemove, removeLabel = 'Remove', removeNote = 'Remove the current file', hint,
+}) => {
   const theme = useTheme();
   const footerPad = useFooterPadding();
   return (
@@ -17,7 +24,7 @@ const AttachmentSourceSheet = ({ visible, onCamera, cameraNote = 'Photograph the
         <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={onClose} />
         <View style={[s.sheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: footerPad }]}>
           <View style={[s.handle, { backgroundColor: theme.border }]} />
-          <Text style={[s.title, { color: theme.text }]}>Add file</Text>
+          <Text style={[s.title, { color: theme.text }]}>{title}</Text>
 
           {!!onCamera && (
             <TouchableOpacity style={[s.row, { borderColor: theme.border }]} onPress={onCamera} activeOpacity={0.8} accessibilityLabel="Take Photo">
@@ -33,17 +40,31 @@ const AttachmentSourceSheet = ({ visible, onCamera, cameraNote = 'Photograph the
             <View style={[s.iconWrap, { backgroundColor: tintBg(COLORS.primaryDeep, theme, '#EDE9FE') }]}><ImageIcon color={iconOnTint(COLORS.primaryDeep, theme)} size={20} /></View>
             <View style={{ flex: 1 }}>
               <Text style={[s.rowTitle, { color: theme.text }]}>Photo Library</Text>
-              <Text style={[s.rowNote, { color: theme.textMuted }]}>Pick a picture from your Photos</Text>
+              <Text style={[s.rowNote, { color: theme.textMuted }]}>{photoNote}</Text>
             </View>
           </TouchableOpacity>
 
-          <TouchableOpacity style={[s.row, { borderColor: theme.border }]} onPress={onFiles} activeOpacity={0.8} accessibilityLabel="Choose File">
-            <View style={[s.iconWrap, { backgroundColor: tintBg('#DC2626', theme, '#FEE2E2') }]}><FileText color={iconOnTint('#DC2626', theme)} size={20} /></View>
-            <View style={{ flex: 1 }}>
-              <Text style={[s.rowTitle, { color: theme.text }]}>Choose File</Text>
-              <Text style={[s.rowNote, { color: theme.textMuted }]}>PDF or JPG from your Files</Text>
-            </View>
-          </TouchableOpacity>
+          {!!onFiles && (
+            <TouchableOpacity style={[s.row, { borderColor: theme.border }]} onPress={onFiles} activeOpacity={0.8} accessibilityLabel="Choose File">
+              <View style={[s.iconWrap, { backgroundColor: tintBg('#DC2626', theme, '#FEE2E2') }]}><FileText color={iconOnTint('#DC2626', theme)} size={20} /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.rowTitle, { color: theme.text }]}>Choose File</Text>
+                <Text style={[s.rowNote, { color: theme.textMuted }]}>PDF or JPG from your Files</Text>
+              </View>
+            </TouchableOpacity>
+          )}
+
+          {!!onRemove && (
+            <TouchableOpacity style={[s.row, { borderColor: theme.border }]} onPress={onRemove} activeOpacity={0.8} accessibilityLabel={removeLabel}>
+              <View style={[s.iconWrap, { backgroundColor: tintBg('#DC2626', theme, '#FEE2E2') }]}><Trash2 color={iconOnTint('#DC2626', theme)} size={20} /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.rowTitle, { color: '#DC2626' }]}>{removeLabel}</Text>
+                <Text style={[s.rowNote, { color: theme.textMuted }]}>{removeNote}</Text>
+              </View>
+            </TouchableOpacity>
+          )}
+
+          {!!hint && <Text style={[s.hint, { color: theme.textMuted }]}>{hint}</Text>}
 
           <TouchableOpacity style={[s.cancel, { borderColor: theme.border }]} onPress={onClose} activeOpacity={0.8}>
             <Text style={[s.cancelText, { color: theme.text }]}>Cancel</Text>
@@ -63,6 +84,7 @@ const s = StyleSheet.create({
   iconWrap: { width: moderateScale(40), height: moderateScale(40), borderRadius: moderateScale(12), justifyContent: 'center', alignItems: 'center', marginRight: moderateScale(12) },
   rowTitle: { fontSize: moderateScale(14), fontWeight: '700' },
   rowNote: { fontSize: moderateScale(11), marginTop: 2 },
+  hint: { fontSize: moderateScale(11.5), lineHeight: moderateScale(16), marginBottom: moderateScale(10), marginHorizontal: 4 },
   cancel: { alignItems: 'center', paddingVertical: moderateScale(14), borderRadius: moderateScale(50), borderWidth: 1, marginTop: moderateScale(4) },
   cancelText: { fontSize: moderateScale(14), fontWeight: '700' },
 });
