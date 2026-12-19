@@ -24,14 +24,14 @@ import { useFooterPadding } from '../components/KeyboardDoneBar';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the focused field above the keyboard
 import { getLocalUser } from '../services/LocalDB';
-import { syncEmployeeDetails } from '../services/EmployeeSync';
+import { syncEmployeeDetails, withLatestDetails } from '../services/EmployeeSync';
 import { signOutApp } from '../services/SignOut';
 import { isRemindersEnabled, setRemindersEnabled } from '../services/ShiftReminders';
 import { AnnouncementsApi, DocumentsApi } from '../services/RevampApi';
 import { useMenuAccess, planBlock, BLURRED_MESSAGE, BLURRED_NOTE } from '../services/MenuAccess';
 import { API_ENDPOINTS, IMAGE_ROOT } from '../constants/Config';
 import { useRizoNew } from '../services/CompanyFeatures';
-import { usePhotoSource, retryPhoto } from '../services/photoSource';
+import { useProfilePhoto, retryPhoto } from '../services/photoSource';
 import { useTheme } from '../components/ThemeContext';
 import AssetsDocuments from '../components/AssetsDocuments';
 import { ImagePreviewModal, downloadPlain, encodeFileUrl, isPdfFile } from '../components/ImagePreview';
@@ -189,12 +189,15 @@ const ProfileScreen = ({ navigation, route }) => {
   // In the tabs: room for the tab bar and the chat button. Own page (no tab bar): just clear the home bar.
   const footerPad = useFooterPadding();
   const scrollBottom = inTabs ? moderateScale(110) : footerPad;
-  const [user, setUser] = useState(route?.params?.user);
+  // edited by Bindhu 19-12-2026: starts with the latest details Home already fetched (services/EmployeeSync.js), not
+  // the sign-in's copy, so the name / photo don't show the old one first and then change (user 2026-12-19)
+  const [user, setUser] = useState(() => withLatestDetails(route?.params?.user));
   const rizoNew = useRizoNew(user?.user_id); // Assets & Documents: the server says (services/CompanyFeatures.js)
   // The profile photo path that failed to load → the placeholder instead of a blank circle
   const [failedPic, setFailedPic] = useState(null);
   // A website photo (/uploads/...) loads with the app's login token (services/photoSource.js)
-  const mainPhoto = usePhotoSource(user?.profile_pic);
+  // edited by Bindhu 19-12-2026: the copy saved on the phone, shown at once (services/photoSource.js useProfilePhoto)
+  const mainPhoto = useProfilePhoto(user?.profile_pic);
   const [remindersOn, setRemindersOn] = useState(true);
   useEffect(() => { isRemindersEnabled().then(setRemindersOn); }, []);
   const toggleReminders = (value) => {
@@ -223,7 +226,7 @@ const ProfileScreen = ({ navigation, route }) => {
 
   // Fetched section data
   const [personal, setPersonal] = useState(null);
-  const personalPhoto = usePhotoSource(personal?.profile_pic);
+  const personalPhoto = useProfilePhoto(personal?.profile_pic);
   const [address, setAddress] = useState(null);
   const [documents, setDocuments] = useState(null);
   const [bank, setBank] = useState(null);
@@ -292,7 +295,7 @@ const ProfileScreen = ({ navigation, route }) => {
     (async () => {
       try {
         const dbUser = await getLocalUser(user.user_id);
-        if (dbUser) setUser(dbUser);
+        if (dbUser) setUser(withLatestDetails(dbUser));
       } catch (e) { /* ignore */ }
     })();
   }, []);

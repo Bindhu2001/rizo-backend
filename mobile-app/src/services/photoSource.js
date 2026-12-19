@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as FileSystem from 'expo-file-system/legacy';
 import { IMAGE_ROOT, REVAMP_API_URL } from '../constants/Config';
 import { getRevampToken, renewRevampToken } from './RevampApi';
 
@@ -56,6 +57,11 @@ let lastRenew = 0;
  * new token (keep waiting), false when it really failed (show the placeholder / initials).
  */
 export const retryPhoto = async (source) => {
+  // A saved copy (useProfilePhoto below) that doesn't open: thrown away, the next open downloads it again
+  if (typeof source?.uri === 'string' && source.uri.startsWith(PHOTO_DIR)) {
+    forgetSavedFile(source.uri);
+    return false;
+  }
   const auth = source?.headers?.Authorization;
   if (!auth) return false; // not a website photo
   const used = auth.replace(/^Bearer /, '');
@@ -87,4 +93,117 @@ export const usePhotoSource = (pic) => {
     return () => { listeners.delete(onRenew); };
   }, [needsToken]); // eslint-disable-line react-hooks/exhaustive-deps
   return useMemo(() => photoSourceFor(s, token), [s, token]);
+};
+
+// ─── The employee's own photo (Home's avatar, Profile) ───────────────────────────────────────────────────────────
+// edited by Bindhu 19-12-2026: the photo showed the placeholder first and came in late (user 2026-12-19). Each open
+// waited for the login token (and right after sign-in, a fresh sign-in to rizo-revamp), then downloaded the full-size
+// photo again. Now:
+//   - the photo is saved on the phone once (app cache folder) and shown from there on every open, at once
+//   - the splash and the sign-in start the download (preloadProfilePhoto), so Home already has it when it opens
+//   - while a NEW photo downloads, the last one shown stays (not the placeholder)
+//   - a download that fails (offline, server) falls back to loading it as before (usePhotoSource)
+// A changed photo has a new stored name, so it is downloaded again; sign-out throws the saved copies away.
+
+const PHOTO_DIR = `${FileSystem.cacheDirectory || ''}profile-photo/`;
+const savedFiles = new Map(); // photo value -> file:// of its saved copy
+const savingNow = new Map(); // photo value -> its download
+const failedSave = new Set(); // photo values whose download failed this run (shown the old way)
+const savedListeners = new Set();
+const tellSaved = () => savedListeners.forEach((fn) => fn());
+
+const fileNameFor = (s) => {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  const ext = (s.match(/\.(png|jpe?g|webp|gif)(?:$|\?)/i) || [])[1] || 'jpg';
+  return `${h.toString(16)}_${s.length}.${ext.toLowerCase()}`;
+};
+
+const forgetSavedFile = (fileUri) => {
+  for (const [k, v] of savedFiles) if (v === fileUri) savedFiles.delete(k);
+  FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
+};
+
+const savePhoto = (pic) => {
+  const s = String(pic || '').trim();
+  if (!s || /^(data:|file:)/i.test(s) || !FileSystem.cacheDirectory) return Promise.resolve(null);
+  if (savedFiles.has(s)) return Promise.resolve(savedFiles.get(s));
+  if (savingNow.has(s)) return savingNow.get(s);
+  const job = (async () => {
+    const dest = PHOTO_DIR + fileNameFor(s);
+    try {
+      const info = await FileSystem.getInfoAsync(dest);
+      if (info.exists && info.size > 0) return dest; // saved on an earlier open
+      const token = isWebsitePhoto(s) ? await loadToken() : null;
+      const src = photoSourceFor(s, token);
+      if (!src?.uri || !/^https?:/i.test(src.uri)) return null;
+      await FileSystem.makeDirectoryAsync(PHOTO_DIR, { intermediates: true }).catch(() => {});
+      const part = `${dest}.part`;
+      const res = await FileSystem.downloadAsync(src.uri, part, { headers: src.headers || {} });
+      const type = String(res?.headers?.['Content-Type'] || res?.headers?.['content-type'] || '');
+      if (res?.status !== 200 || (type && !type.startsWith('image/'))) {
+        await FileSystem.deleteAsync(part, { idempotent: true }).catch(() => {});
+        return null;
+      }
+      await FileSystem.moveAsync({ from: part, to: dest });
+      return dest;
+    } catch (_) {
+      return null;
+    }
+  })().then((file) => {
+    savingNow.delete(s);
+    if (file) { savedFiles.set(s, file); failedSave.delete(s); } else failedSave.add(s);
+    tellSaved();
+    return file;
+  });
+  savingNow.set(s, job);
+  return job;
+};
+
+/** Starts saving the employee's photo (splash, sign-in) so Home shows it at once. Never throws. */
+export const preloadProfilePhoto = (pic) => {
+  const s = String(pic || '').trim();
+  if (s) failedSave.delete(s); // a new try (back online)
+  return savePhoto(s).catch(() => null);
+};
+
+/** Sign-out: saved photos and the login token in memory go (the next employee signs in fresh) */
+export const resetPhotos = async () => {
+  savedFiles.clear();
+  savingNow.clear();
+  failedSave.clear();
+  lastProfilePhoto = null;
+  cachedToken = null; // not setCachedToken: on-screen photos keep theirs until they close
+  try { await FileSystem.deleteAsync(PHOTO_DIR, { idempotent: true }); } catch (_) {}
+};
+
+// The last own photo shown (any screen): a screen opened while a new photo downloads shows this, not the placeholder
+let lastProfilePhoto = null;
+
+/** React hook: the <Image> source for the employee's OWN photo — the saved copy when there is one. */
+export const useProfilePhoto = (pic) => {
+  const s = String(pic || '').trim();
+  const remote = usePhotoSource(s);
+  const [, setTick] = useState(0);
+  const shown = useRef(lastProfilePhoto);
+
+  useEffect(() => {
+    const onSaved = () => setTick((t) => t + 1);
+    savedListeners.add(onSaved);
+    return () => { savedListeners.delete(onSaved); };
+  }, []);
+  useEffect(() => {
+    if (s && !savedFiles.has(s) && !failedSave.has(s)) savePhoto(s);
+  }, [s]);
+
+  const file = s ? savedFiles.get(s) : null;
+  const fileSource = useMemo(() => (file ? { uri: file } : null), [file]);
+  let out;
+  if (!s) out = null;
+  else if (/^(data:|file:)/i.test(s)) out = remote;
+  else if (fileSource) out = fileSource;
+  else if (failedSave.has(s)) out = remote; // could not save it: loaded as before
+  else out = shown.current; // still downloading: the last photo shown (or the placeholder)
+  if (out) { shown.current = out; if (out === fileSource) lastProfilePhoto = out; }
+  return out;
 };

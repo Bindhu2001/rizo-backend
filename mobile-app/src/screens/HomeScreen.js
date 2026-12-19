@@ -29,7 +29,7 @@ import LocationDisclosureModal from '../components/LocationDisclosureModal';
 import SelfieCameraModal from '../components/SelfieCameraModal';
 import { keepSelfiePhoto, queuePunchSelfie, SELFIE_PUNCH_TYPE, selfieNeededFor, cachedSelfieRequired } from '../services/PunchSelfie';
 import { API_ENDPOINTS, IMAGE_ROOT } from '../constants/Config';
-import { usePhotoSource, retryPhoto } from '../services/photoSource';
+import { useProfilePhoto, retryPhoto } from '../services/photoSource';
 import {
   savePunchLocal, getPunchesBetween, updatePunchLocation,
   getPendingCount, getPendingSyncCount, initDB, getPunchConfig
@@ -67,7 +67,8 @@ const HomeScreen = ({ navigation, route }) => {
   // The profile photo path that failed to load → the placeholder instead of a blank circle
   const [avatarFailed, setAvatarFailed] = useState(null);
   // The photo the website shows; a website photo (/uploads/...) loads with the app's login token
-  const homePhoto = usePhotoSource(user?.profile_pic);
+  // edited by Bindhu 19-12-2026: the copy saved on the phone, shown at once (services/photoSource.js useProfilePhoto)
+  const homePhoto = useProfilePhoto(user?.profile_pic);
   // Always keep a ref to the latest user so focus-listener closures never go stale
   const userRef = useRef(route?.params?.user);
   useEffect(() => { userRef.current = user; }, [user]);

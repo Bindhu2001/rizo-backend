@@ -4,6 +4,7 @@ import { Text } from '../components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { getLoggedUser } from '../services/LocalDB';
+import { preloadProfilePhoto } from '../services/photoSource';
 import { refreshCompanyFeatures } from '../services/CompanyFeatures';
 import { loadPunchConfig, warmUpLocation } from '../services/PunchPrefetch';
 import { checkTerms, waitTermsCheck, termsOwed, OFFLINE_SIGN_IN } from '../services/TermsConsent';
@@ -62,6 +63,8 @@ const SplashScreen = ({ navigation }) => {
       loadPunchConfig(user.user_id).catch(() => {});
       refreshCompanyFeatures(user.user_id).catch(() => {}); // the company's features, asked again on every start
       warmUpLocation();
+      // edited by Bindhu 19-12-2026: the own photo is saved / checked during the splash, so Home shows it at once
+      preloadProfilePhoto(user.profile_pic);
     }).catch(() => {});
 
     // 1. Play the main rolling animation (Slower for a smoother "reveal" effect)

@@ -3,6 +3,8 @@ import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { clearUserSession } from './LocalDB';
 import NotificationManager from './NotificationManager';
 import { auditSignOut } from './AuditTrail';
+import { resetPhotos } from './photoSource';
+import { forgetLatestDetails } from './EmployeeSync';
 import { Text } from '../components/AppText';
 
 // The app's one sign-out (added by Bindhu 18-12-2026): Profile > Sign Out, the sign-out after a password reset, the
@@ -32,6 +34,9 @@ export const signOutApp = (navigation, userId) => {
     try { await auditSignOut(); } catch (_) {}
     try { await NotificationManager.unregisterToken(userId); } catch (_) {}
     try { await clearUserSession(); } catch (_) {}
+    // edited by Bindhu 19-12-2026: the saved own photo and latest details go too (the next employee starts fresh)
+    try { await resetPhotos(); } catch (_) {}
+    forgetLatestDetails();
     try {
       rootOf(navigation)?.reset?.({ index: 0, routes: [{ name: 'Login' }] });
     } catch (e) {

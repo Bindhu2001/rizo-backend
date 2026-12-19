@@ -19,6 +19,18 @@ const safeJson = (s) => { try { return JSON.parse(s); } catch (_) { return null;
 export const deviceBoundKey = (userId) => `device_bound_${String(userId || '').toUpperCase()}`;
 export const DEVICE_BOUND_PREFIX = 'device_bound_';
 
+// edited by Bindhu 19-12-2026: the latest details fetched this run (any screen), so a screen opened later (Profile)
+// starts with them instead of the sign-in's copy and doesn't show the old name / photo first (user 2026-12-19)
+let latestDetails = null;
+const sameUser = (a, b) => String(a || '').toUpperCase() === String(b || '').toUpperCase();
+/** The user object with the latest fetched details over it (as it is when none were fetched for this user) */
+export const withLatestDetails = (user) => {
+  if (!user?.user_id || !latestDetails || !sameUser(latestDetails.user_id, user.user_id)) return user;
+  return { ...user, ...latestDetails };
+};
+/** Sign-out: the next employee starts fresh */
+export const forgetLatestDetails = () => { latestDetails = null; };
+
 // Fetches the latest employee record from the server.
 // Always returns full profile data (name, designation, etc.).
 // If skipImeiCheck is false (default), also validates the IMEI:
@@ -102,6 +114,9 @@ export const syncEmployeeDetails = async (user, navigation, skipImeiCheck = fals
       name: data.name || user.name,
       employee_name: data.name || data.employee_name || user.employee_name,
     };
+    // Only the profile fields (never the password or session fields of the user object)
+    const { imei: _imei, password: _pw, ...details } = data;
+    latestDetails = { ...details, user_id: user.user_id, name: updatedUser.name, employee_name: updatedUser.employee_name };
 
     // Persist to local SQLite so offline and other screens get fresh data
     try {

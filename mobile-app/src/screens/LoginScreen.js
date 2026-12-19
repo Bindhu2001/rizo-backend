@@ -13,6 +13,7 @@ import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the focused field above the keyboard
 import { API_ENDPOINTS } from '../constants/Config';
 import { initDB, saveUserLocally, getLocalUser } from '../services/LocalDB';
+import { preloadProfilePhoto } from '../services/photoSource';
 import { auditSignIn } from '../services/AuditTrail';
 import { refreshCompanyFeatures } from '../services/CompanyFeatures';
 import { checkTerms, waitTermsCheck, termsOwed, OFFLINE_SIGN_IN } from '../services/TermsConsent';
@@ -98,6 +99,9 @@ const LoginScreen = ({ navigation, route }) => {
 
               // Do NOT call get_employee_full_details here — that happens on Home page load.
               await saveUserLocally(user, password);
+              // edited by Bindhu 19-12-2026: the photo starts downloading now (with the login token) while the checks
+              // below run, so Home shows it at once (services/photoSource.js). Not awaited.
+              preloadProfilePhoto(user.profile_pic);
               // Which features this company has: the server says (services/CompanyFeatures.js). Never throws;
               // waits at most 5 s, so the first screens already show the right menus.
               // edited by Bindhu 15-12-2026: the Terms & Privacy check at the same time (also at most 5 s), so a needed
