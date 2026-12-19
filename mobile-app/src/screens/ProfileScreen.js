@@ -16,7 +16,7 @@ import {
   Cake, VenusAndMars, Heart, Droplet, Phone, UserCheck, HeartHandshake, IdCard, Building2, AtSign, Smartphone,
   CalendarDays, BadgeCheck, Hourglass, CalendarX, Clock, Building, Award, Timer, ClipboardList, UserRoundCog,
   GraduationCap, House, Map as MapIcon, Hash, Globe, KeyRound, Wallet, PiggyBank, Stethoscope, Percent, Plane,
-  Accessibility, TrainFront, Ear, Package, FilePen, FolderOpen,
+  Accessibility, TrainFront, Ear, Package, FilePen, FolderOpen, ListPlus,
 } from 'lucide-react-native';
 import axios from 'axios';
 import { COLORS, SHADOWS, moderateScale, KEYBOARD_AVOID_BEHAVIOR } from '../components/Theme';
@@ -27,7 +27,7 @@ import { getLocalUser } from '../services/LocalDB';
 import { syncEmployeeDetails, withLatestDetails } from '../services/EmployeeSync';
 import { signOutApp } from '../services/SignOut';
 import { isRemindersEnabled, setRemindersEnabled } from '../services/ShiftReminders';
-import { AnnouncementsApi, DocumentsApi } from '../services/RevampApi';
+import { AnnouncementsApi, DocumentsApi, AdditionalDetailsApi } from '../services/RevampApi';
 import { useMenuAccess, planBlock, BLURRED_MESSAGE, BLURRED_NOTE } from '../services/MenuAccess';
 import { API_ENDPOINTS, IMAGE_ROOT } from '../constants/Config';
 import { useRizoNew } from '../services/CompanyFeatures';
@@ -216,6 +216,17 @@ const ProfileScreen = ({ navigation, route }) => {
     return navigation.addListener('focus', refreshUnread);
   }, [navigation]);
   const [section, setSection] = useState(null);
+  // Bank & Statutory > Additional Details: the company's own fields (website Company Profile > Additional Fields) with
+  // this employee's values, for a company on the new Rizo server. Loaded when the section opens; [] when none.
+  const [additional, setAdditional] = useState([]);
+  useEffect(() => {
+    if (section !== 'other' || !rizoNew) return undefined;
+    let live = true;
+    AdditionalDetailsApi.mine()
+      .then((r) => { if (live) setAdditional(Array.isArray(r?.fields) ? r.fields : []); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [section, rizoNew]);
   const [alertCfg, setAlertCfg] = useState(null);
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
   // The company's plan can lock Announcements and the Assets & Documents rows (loaded with the menus by Home).
@@ -651,6 +662,13 @@ const ProfileScreen = ({ navigation, route }) => {
           <Field icon={Ear} tint="pink" label="Hearing" value={yesNo(d.hearing)} chip />
           <Field icon={Eye} tint="indigo" label="Visual" value={yesNo(d.visual)} chip />
         </Group>
+        {additional.length > 0 && (
+          <Group title="Additional Details">
+            {additional.map((a, i) => (
+              <Field key={`${a.label}-${i}`} icon={ListPlus} tint="purple" label={a.label} value={dash(a.value)} last={i === additional.length - 1} />
+            ))}
+          </Group>
+        )}
       </>
     ));
   }

@@ -68,6 +68,8 @@ export const API_ENDPOINTS = {
   SIGNUP_PHOTO: `${REVAMP_API_URL}/signup/photo`,
   // Reads a document photo during sign-up (no login; nothing stored) — services/SignupScan.js
   SIGNUP_READ_DOCUMENT: `${REVAMP_API_URL}/signup/read-document`,
+  // A company's Additional Fields at sign-up (list, then save on the new sign-up with the PHP's upload token) — services/AdditionalFields.js
+  SIGNUP_ADDITIONAL_FIELDS: `${REVAMP_API_URL}/signup/additional-fields`,
   REGISTER: `${NEWAPP_URL}/register`,
   EMPLOYEE_PUNCH_DETAILS: `${NEWAPP_URL}/getEmployeePunchDetails`,
   SHIFT_SCHEDULE: `${NEWAPP_URL}/shift_schedule`,

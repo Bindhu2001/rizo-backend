@@ -23,6 +23,9 @@ import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import InnerPages from '../components/InnerPages';
 import { API_ENDPOINTS } from '../constants/Config';
 import { setSignupCompany, isSignupRizoNew } from '../services/SignupScan';
+import {
+  cfKey, fieldLabel, loadSignupFields, saveSignupValues, formatHint, cleanInput, inputMax, keyboardFor, capitalizeFor, valueError, dateText, isoDate,
+} from '../services/AdditionalFields';
 
 const MAX_DOB = (() => { const d = new Date(); d.setFullYear(d.getFullYear() - 18); return d; })();
 const PURPLE = '#4A148C';
@@ -137,7 +140,7 @@ const SimplePickerModal = ({ visible, title, options, selected, onClose, onSelec
 };
 
 // ─── Country Picker Modal ──────────────────────────────────────────────────────
-const CountryPickerModal = ({ visible, countries, selected, onClose, onSelect }) => {
+const CountryPickerModal = ({ visible, countries, selected, onClose, onSelect, title = 'Select Country', searchPlaceholder = 'Search country...' }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
@@ -151,10 +154,10 @@ const CountryPickerModal = ({ visible, countries, selected, onClose, onSelect })
       <TouchableOpacity style={[st.modalOverlay, { backgroundColor: theme.sheetOverlay }]} activeOpacity={1} onPress={onClose}>
         <View style={[st.modalSheet, theme.sheetShadow, { backgroundColor: theme.card, maxHeight: '80%', paddingBottom: Math.max(moderateScale(24), insets.bottom + moderateScale(8)) }]}>
           <View style={[st.modalHandle, { backgroundColor: theme.border }]} />
-          <Text style={[st.modalTitle, { color: theme.textMuted }]}>Select Country</Text>
+          <Text style={[st.modalTitle, { color: theme.textMuted }]}>{title}</Text>
           <TextInput
             style={[st.countrySearch, { backgroundColor: theme.inputBg, color: theme.text, borderColor: theme.inputBorder }]}
-            placeholder="Search country..."
+            placeholder={searchPlaceholder}
             placeholderTextColor={theme.textMuted}
             value={query}
             onChangeText={setQuery}
@@ -406,6 +409,58 @@ const SignupScreen = ({ navigation }) => {
   // Countries list
   const [countries, setCountries] = useState([]);
 
+  // Additional Details: the company's own extra fields (website Company Profile > Additional Fields), for a company on
+  // the new Rizo server. Built from the server's list (services/AdditionalFields.js), so new fields need no app build.
+  const [extraFields, setExtraFields] = useState([]);
+  const [extraValues, setExtraValues] = useState({});
+  const [extraErrors, setExtraErrors] = useState({});
+  const [extraPicker, setExtraPicker] = useState(null); // the dropdown field whose list is open
+  const [extraDateField, setExtraDateField] = useState(null); // the date field whose calendar is open
+  const [extraSaveFailed, setExtraSaveFailed] = useState(false);
+  const setExtraValue = (f, raw) => {
+    const v = f.field_type === 'text' || f.field_type === 'number' ? cleanInput(f, raw) : raw;
+    setExtraValues((prev) => ({ ...prev, [cfKey(f)]: v }));
+    setExtraErrors((prev) => ({ ...prev, [cfKey(f)]: valueError(f, v) }));
+  };
+  const renderExtraField = (f) => {
+    const key = cfKey(f);
+    const v = extraValues[key] || '';
+    const err = extraErrors[key];
+    const errorLine = err ? <Text style={[st.vText, { color: '#DC2626', marginTop: -6, marginBottom: 10 }]}>{err}</Text> : null;
+    if (f.field_type === 'checkbox') {
+      return <CheckRow key={key} label={f.field_label} value={v === 'Y'} onToggle={() => setExtraValue(f, v === 'Y' ? '' : 'Y')} />;
+    }
+    if (f.field_type === 'dropdown' || f.field_type === 'date') {
+      return (
+        <View key={key}>
+          <PickerRow
+            label={fieldLabel(f)}
+            value={f.field_type === 'date' ? dateText(v) : v}
+            onPress={() => (f.field_type === 'date' ? setExtraDateField(f) : setExtraPicker(f))}
+          />
+          {errorLine}
+        </View>
+      );
+    }
+    return (
+      <FloatInput
+        key={key}
+        label={fieldLabel(f)}
+        value={v}
+        onChangeText={(t) => setExtraValue(f, t)}
+        keyboardType={keyboardFor(f)}
+        autoCapitalize={capitalizeFor(f)}
+        placeholder={formatHint(f)}
+        maxLength={inputMax(f)}
+        validation={err ? { status: 'error', message: err } : undefined}
+      />
+    );
+  };
+  const pickExtraDate = (date) => {
+    const f = extraDateField;
+    if (f && date) setExtraValue(f, isoDate(date));
+  };
+
   const fetchCountries = async (code) => {
     try {
       const res = await axios.get(API_ENDPOINTS.GET_COUNTRIES_BY_CODE, {
@@ -416,7 +471,11 @@ const SignupScreen = ({ navigation }) => {
       const raw = res.data?.data;
       // The server says whether this company is on the new Rizo server (photo upload, document reading)
       const flag = res.data?.rizo_new;
-      setSignupCompany(code, ok && (flag === 1 || flag === '1' || flag === true));
+      const rizoNew = ok && (flag === 1 || flag === '1' || flag === true);
+      setSignupCompany(code, rizoNew);
+      // This company's Additional Details (only companies on the new server have them)
+      if (rizoNew) loadSignupFields(code).then(setExtraFields);
+      else setExtraFields([]);
       if (ok && Array.isArray(raw) && raw.length > 0) {
         setCountries(raw.map(c => ({ id: c.id, country_name: c.country_name })));
       } else {
@@ -572,6 +631,17 @@ const SignupScreen = ({ navigation }) => {
             console.log('Signup photo upload failed; the old-server copy stays', e.message);
           }
         }
+        // Additional Details go to the website, on the sign-up the PHP just made (checked with its upload token).
+        const extraToSave = Object.fromEntries(
+          extraFields.map((f) => [cfKey(f), String(extraValues[cfKey(f)] || '').trim()]).filter(([, v]) => v),
+        );
+        if (Object.keys(extraToSave).length && res.data.upload_token) {
+          setSubmitNote('Saving additional details...');
+          const extraError = await saveSignupValues({
+            companyCode, empJoinId: res.data.emp_join_id, uploadToken: res.data.upload_token, values: extraToSave,
+          });
+          if (extraError) { console.log('Additional details not saved', extraError); setExtraSaveFailed(true); }
+        }
         // The sign-up is saved. Documents go one at a time, and one failing doesn't undo it.
         let failed = 0;
         for (const [i, doc] of extraDetails.documents.entries()) {
@@ -671,6 +741,14 @@ const SignupScreen = ({ navigation }) => {
       }
       if (lwfV.status === 'exists') {
         showAlert('error', 'LWF Already Registered', lwfV.message || 'This LWF number is already registered.');
+        return;
+      }
+      // Additional Details: all optional; a filled-in value must fit its field
+      const extraErrs = Object.fromEntries(extraFields.map((f) => [cfKey(f), valueError(f, extraValues[cfKey(f)])]));
+      const firstExtraError = Object.values(extraErrs).find(Boolean);
+      if (firstExtraError) {
+        setExtraErrors(extraErrs);
+        showAlert('warning', 'Check Additional Details', firstExtraError);
         return;
       }
       setStep(7);
@@ -820,6 +898,9 @@ const SignupScreen = ({ navigation }) => {
         </View>
         <Text style={[st.successTitle, { color: theme.text }]}>Profile Complete!</Text>
         <Text style={[st.successSub, { color: theme.textLight }]}>Your account has been created successfully. You can now login.</Text>
+        {extraSaveFailed && (
+          <Text style={[st.successSub, { color: theme.textLight, marginTop: 10 }]}>Your additional details could not be saved. Please give them to HR.</Text>
+        )}
         {documentsFailed > 0 && (
           <Text style={[st.successSub, { color: theme.textLight, marginTop: 10 }]}>{documentsFailed === 1 ? '1 document' : `${documentsFailed} documents`} could not be uploaded. Please give it to HR.</Text>
         )}
@@ -1013,6 +1094,14 @@ const SignupScreen = ({ navigation }) => {
                   <CheckRow label="EPS Eligibility" value={epsEligibility} onToggle={() => setEpsEligibility(v => !v)} />
                 </View>
 
+                {/* Additional Details: the company's own fields, after LWF (as on the website) */}
+                {extraFields.length > 0 && (
+                  <View style={[st.toggleCard, { backgroundColor: theme.cardSoft, borderColor: theme.border }]}>
+                    <Text style={[st.toggleLabel, { color: theme.text, marginBottom: 14 }]}>Additional Details</Text>
+                    {extraFields.map(renderExtraField)}
+                  </View>
+                )}
+
                 {/* International Worker */}
                 <View style={[st.toggleCard, { backgroundColor: theme.cardSoft, borderColor: theme.border }]}>
                   <View style={st.toggleRow}>
@@ -1204,6 +1293,61 @@ const SignupScreen = ({ navigation }) => {
         onClose={() => setShowOriginCountryPicker(false)}
         onSelect={setOriginCountry}
       />
+
+      {/* ── Additional Details: a dropdown field's choices (searchable) ── */}
+      <CountryPickerModal
+        visible={!!extraPicker}
+        title={extraPicker ? `Select ${extraPicker.field_label}` : ''}
+        searchPlaceholder="Search..."
+        countries={(extraPicker?.options || []).map((o) => ({ id: o, country_name: o }))}
+        selected={extraPicker ? { id: extraValues[cfKey(extraPicker)] } : null}
+        onClose={() => setExtraPicker(null)}
+        onSelect={(o) => extraPicker && setExtraValue(extraPicker, o.id)}
+      />
+
+      {/* ── Additional Details: a date field's calendar (same as Date of Birth) ── */}
+      {extraDateField && (
+        Platform.OS === 'ios' ? (
+          <Modal transparent statusBarTranslucent animationType="slide" onRequestClose={() => setExtraDateField(null)}>
+            <TouchableOpacity style={[st.modalOverlay, { backgroundColor: theme.sheetOverlay }]} activeOpacity={1} onPress={() => setExtraDateField(null)}>
+              <View style={[st.modalSheet, theme.sheetShadow, { backgroundColor: theme.card, paddingBottom: Math.max(32, insets.bottom + moderateScale(8)) }]} onStartShouldSetResponder={() => true}>
+                <View style={[st.modalHandle, { backgroundColor: theme.border }]} />
+                <Text style={[st.modalTitle, { color: theme.textMuted }]}>{extraDateField.field_label}</Text>
+                <DateTimePicker
+                  mode="date"
+                  display="spinner"
+                  themeVariant={theme.isDark ? 'dark' : 'light'}
+                  textColor={theme.text}
+                  value={extraValues[cfKey(extraDateField)] ? new Date(`${extraValues[cfKey(extraDateField)]}T00:00:00`) : new Date()}
+                  onChange={(_, date) => pickExtraDate(date)}
+                  style={{ width: '100%' }}
+                />
+                <TouchableOpacity
+                  style={[st.modalCloseBtn, { borderColor: theme.border }]}
+                  onPress={() => {
+                    // The spinner only reports a turn; Done on an untouched spinner takes the date it shows (today).
+                    if (!extraValues[cfKey(extraDateField)]) pickExtraDate(new Date());
+                    setExtraDateField(null);
+                  }}
+                >
+                  <Text style={[st.modalCloseText, { color: theme.text }]}>Done</Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          </Modal>
+        ) : (
+          <DateTimePicker
+            mode="date"
+            display="default"
+            value={extraValues[cfKey(extraDateField)] ? new Date(`${extraValues[cfKey(extraDateField)]}T00:00:00`) : new Date()}
+            onChange={(e, date) => {
+              const field = extraDateField;
+              setExtraDateField(null);
+              if (e?.type !== 'dismissed' && date && field) setExtraValue(field, isoDate(date));
+            }}
+          />
+        )
+      )}
 
     </SafeAreaView>
   );
