@@ -32,6 +32,7 @@ import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import InnerPages from '../components/InnerPages';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 import { useWorkPeriod, dateLimits } from '../services/WorkPeriod';
+import { dmy } from '../services/DateText'; // dates as dd-mm-yyyy (edited by Bindhu 19-12-2026)
 
 // Uploaded attachments are stored under a company-code folder derived the
 // same way the backend does: the alphabetic prefix of the login user_id
@@ -459,7 +460,7 @@ const leaveDaysFor = (from, to, fromHalf, toHalf) => {
 // A Comp Off available date with its count, as on the website: "2026-10-05 (1 day)" / "2026-10-05 (0.5 days)"
 const compOffLabel = (d) => {
   const n = Number(d.days);
-  return `${d.date} (${n} day${n === 1 ? '' : 's'})`;
+  return `${dmy(d.date)} (${n} day${n === 1 ? '' : 's'})`;
 };
 
 const sm = StyleSheet.create({

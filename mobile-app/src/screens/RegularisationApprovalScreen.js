@@ -18,6 +18,7 @@ import { API_ENDPOINTS } from '../constants/Config';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
 import { useMonthInPeriod, monthOptions, calendarPeriod } from '../services/WorkPeriod';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
+import { dmy } from '../services/DateText'; // dates as dd-mm-yyyy (edited by Bindhu 19-12-2026)
 
 const HIST_FILTERS = {
   Approved:               { label: 'Approved',         color: '#16A34A', bg: '#DCFCE7' },
@@ -204,7 +205,7 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
       <View style={s.detailsRow}>
         <View style={s.detailItem}>
           <CalendarIcon size={14} color={theme.textLight} />
-          <Text style={[s.detailText, { color: theme.textLight }]}>{item.att_date || item.punch_date}</Text>
+          <Text style={[s.detailText, { color: theme.textLight }]}>{dmy(item.att_date || item.punch_date)}</Text>
         </View>
         <View style={s.detailItem}>
           <Clock size={14} color={theme.textLight} />
@@ -325,7 +326,7 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
                       </View>
                       <View style={s.histDetail}>
                         <CalendarIcon size={13} color={theme.textLight} />
-                        <Text style={[s.histDetailText, { color: theme.textLight }]}>{item.att_date || item.punch_date || ''}</Text>
+                        <Text style={[s.histDetailText, { color: theme.textLight }]}>{dmy(item.att_date || item.punch_date)}</Text>
                         {(item.LOGTIME || item.actual_time) ? (
                           <>
                             <Clock size={13} color={theme.textLight} />

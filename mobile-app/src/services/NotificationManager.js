@@ -11,6 +11,7 @@ import { countPendingApprovals, pendingApprovalsMessage } from './PendingApprova
 import axios from 'axios';
 import { Platform } from 'react-native';
 import { emitServerPunch } from './ServerPunchEvents';
+import { dmy } from './DateText'; // dates as dd-mm-yyyy (edited by Bindhu 19-12-2026)
 
 const BG_TASK_NAME = 'rizo-status-check';
 // Silent pushes (data only, no alert) — e.g. PUNCH_SYNC from rizo-revamp when a biometric punch lands
@@ -314,7 +315,7 @@ class NotificationManager {
                 else if (isAuthorised) title = 'Leave Authorised 🛡️';
                 else if (isCancelled) title = 'Leave Cancelled ⚠️';
 
-                const dateText = sLeave.from_date || 'your request';
+                const dateText = dmy(sLeave.from_date) || 'your request';
                 const action = isCancelled ? 'cancelled' : serverStatus.toLowerCase();
                 const message = `Your leave (${sLeave.leave_name || 'request'}) for ${dateText} was ${action}.`;
 
@@ -431,7 +432,7 @@ class NotificationManager {
             else if (serverStatus === 'REJECTED') title = 'Expense Rejected ❌';
             else if (isAuthorised) title = 'Expense Authorised 🛡️';
             else title = 'Expense Cancelled ⚠️';
-            const dateText = sExp.expense_date || 'your request';
+            const dateText = dmy(sExp.expense_date) || 'your request';
             const action = isCancelled ? 'cancelled' : effectiveStatus.toLowerCase();
             const message = `Your expense request for ${dateText} was ${action}.`;
 

@@ -32,6 +32,7 @@ import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import InnerPages from '../components/InnerPages';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 import { useWorkPeriod, dateLimits } from '../services/WorkPeriod';
+import { dmy } from '../services/DateText'; // dates as dd-mm-yyyy (edited by Bindhu 19-12-2026)
 
 // Uploaded expense/leave attachments are stored under a company-code folder
 // derived the same way the backend does: the alphabetic prefix of the login
@@ -559,7 +560,7 @@ const ExpenseScreen = ({ navigation, route }) => {
           <View style={c.row}>
             <View style={{ flex: 1 }}>
               <Text style={[c.title, { color: theme.text }]}>{item.expense_type_name || `Expense Type ${item.expense_type}`}</Text>
-              <Text style={[c.date, { color: theme.textLight }]}>{item.expense_date}</Text>
+              <Text style={[c.date, { color: theme.textLight }]}>{dmy(item.expense_date)}</Text>
               <Text style={[c.remarks, { color: theme.textMuted }]} numberOfLines={1}>Remarks : {item.remarks || 'None'}</Text>
             </View>
             <View style={{ alignItems: 'flex-end', justifyContent: 'center' }}>
@@ -795,7 +796,7 @@ const ExpenseScreen = ({ navigation, route }) => {
               </View>
               <View style={dm.body}>
                 <Text style={[dm.title, { color: theme.text }]}>{detailModal.expense_type_name}</Text>
-                <Text style={[dm.date, { color: theme.textLight }]}>{detailModal.expense_date}</Text>
+                <Text style={[dm.date, { color: theme.textLight }]}>{dmy(detailModal.expense_date)}</Text>
 
                 <Text style={[dm.info, { color: theme.textLight }]}>Authorised By : {detailModal.authorized_name || detailModal.authorized_by || '-'}</Text>
                 {!!detailModal.authorized_remarks && (

@@ -38,6 +38,7 @@ import { ImagePreviewModal, downloadPlain, encodeFileUrl, isPdfFile } from '../c
 import PdfViewerModal from '../components/PdfViewerModal';
 import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import InnerPages from '../components/InnerPages';
+import { dmy } from '../services/DateText'; // dates as dd-mm-yyyy (edited by Bindhu 19-12-2026)
 
 const PLACEHOLDER_AVATAR = require('../../assets/signup/placeholdermen.jpeg');
 
@@ -458,7 +459,7 @@ const ProfileScreen = ({ navigation, route }) => {
         </View>
         <Group title="Basic Info">
           <Field icon={User} tint="purple" label="Name" value={dash(d.name)} />
-          <Field icon={Cake} tint="pink" label="Date of Birth" value={dash(d.date_of_birth)} />
+          <Field icon={Cake} tint="pink" label="Date of Birth" value={dash(dmy(d.date_of_birth))} />
           <Field icon={VenusAndMars} tint="indigo" label="Gender" value={dash(d.gender)} />
           <Field icon={Heart} tint="red" label="Marital Status" value={dash(d.maritual_status)} />
           <Field icon={Droplet} tint="red" label="Blood Group" value={dash(d.blood)} />
@@ -493,12 +494,12 @@ const ProfileScreen = ({ navigation, route }) => {
     return renderSectionView('Company Details', (
       <>
         <Group title="Employment">
-          <Field icon={CalendarDays} tint="green" label="Joining Date" value={dash(c.joining_date || user.joining_date)} />
+          <Field icon={CalendarDays} tint="green" label="Joining Date" value={dash(dmy(c.joining_date || user.joining_date))} />
           <Field icon={IdCard} tint="purple" label="Employee ID" value={dash(c.employee_id || user.user_id)} />
           <Field icon={BadgeCheck} tint="blue" label="Employment Type" value={dash(c.employment_type)} />
           {/* Like the website: probation days only for a Probation hire, the end date only for a Contract one */}
           {c.employment_type === 'Probation' ? <Field icon={Hourglass} tint="amber" label="Probation Period (days)" value={dash(c.probation_days)} /> : null}
-          {c.employment_type === 'Contract' ? <Field icon={CalendarX} tint="red" label="Contract End Date" value={dash(c.contract_end_date)} /> : null}
+          {c.employment_type === 'Contract' ? <Field icon={CalendarX} tint="red" label="Contract End Date" value={dash(dmy(c.contract_end_date))} /> : null}
           <Field icon={Clock} tint="orange" label="Notice Period" value={dash(c.notice_period)} />
         </Group>
         <Group title="Role">
@@ -543,7 +544,7 @@ const ProfileScreen = ({ navigation, route }) => {
           renderItem={(r) => ({
             heading: dash(r.company),
             lines: [[r.designation, r.department].filter(has).join(' · '),
-              has(r.from_date) ? `${r.from_date} to ${has(r.to_date) && !String(r.to_date).startsWith('0000') ? r.to_date : 'Present'}` : ''],
+              has(r.from_date) ? `${dmy(r.from_date)} to ${has(r.to_date) && !String(r.to_date).startsWith('0000') ? dmy(r.to_date) : 'Present'}` : ''],
           })}
         />
         <ListGroup
@@ -551,7 +552,7 @@ const ProfileScreen = ({ navigation, route }) => {
           renderItem={(r) => ({
             heading: dash(r.name),
             lines: [[r.relation, r.gender && String(r.gender).charAt(0).toUpperCase() + String(r.gender).slice(1)].filter(has).join(' · '),
-              [has(r.DOB) && `DOB ${r.DOB}`, has(r.blood_group) && r.blood_group].filter(Boolean).join(' · '),
+              [has(r.DOB) && `DOB ${dmy(r.DOB)}`, has(r.blood_group) && r.blood_group].filter(Boolean).join(' · '),
               r.contact_number,
               String(r.is_nominee).toUpperCase() === 'Y' ? 'Nominee' : ''],
           })}
@@ -560,8 +561,8 @@ const ProfileScreen = ({ navigation, route }) => {
         <ListGroup
           title="Documents" icon={FileText} tint="purple" rows={list(d.documents)} empty="No documents added"
           renderItem={(r) => {
-            const validFrom = has(r.valid_from) && !String(r.valid_from).startsWith('0000') ? r.valid_from : '';
-            const validTill = has(r.valid_till) && !String(r.valid_till).startsWith('0000') ? r.valid_till : '';
+            const validFrom = has(r.valid_from) && !String(r.valid_from).startsWith('0000') ? dmy(r.valid_from) : '';
+            const validTill = has(r.valid_till) && !String(r.valid_till).startsWith('0000') ? dmy(r.valid_till) : '';
             return {
               heading: [has(r.document_type) ? r.document_type : 'Document', has(r.document_number) && r.document_number].filter(Boolean).join(' · '),
               // non-breaking hyphens: a date never splits across two lines
@@ -760,7 +761,7 @@ const ProfileScreen = ({ navigation, route }) => {
           {user.joining_date ? (
             <View style={s.idRow}>
               <Text style={[s.idLabel, { color: theme.textLight }]}>Joined  </Text>
-              <Text style={[s.idVal, { color: theme.text }]}>{user.joining_date}</Text>
+              <Text style={[s.idVal, { color: theme.text }]}>{dmy(user.joining_date)}</Text>
             </View>
           ) : null}
         </View>

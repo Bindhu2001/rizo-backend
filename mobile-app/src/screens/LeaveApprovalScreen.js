@@ -19,6 +19,7 @@ import axios from 'axios';
 import { useFocusEffect } from '@react-navigation/native';
 import { useMonthInPeriod, monthOptions, calendarPeriod } from '../services/WorkPeriod';
 import { API_ENDPOINTS } from '../constants/Config';
+import { dmy } from '../services/DateText'; // dates as dd-mm-yyyy (edited by Bindhu 19-12-2026)
 
 // 1 -> '1 day', 1.5 -> '1.5 days'
 const fmtDays = (n) => { const v = Number(n) || 0; return `${v} day${v === 1 ? '' : 's'}`; };
@@ -379,7 +380,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
             <View style={s.detailItem}>
               <CalendarIcon size={14} color={theme.textLight} />
               <Text style={[s.detailText, { color: theme.textLight }]}>
-                {item.from_date || item.FROMDATE}{(item.to_date || item.TODATE) && (item.to_date || item.TODATE) !== (item.from_date || item.FROMDATE) ? ` – ${item.to_date || item.TODATE}` : ''}
+                {dmy(item.from_date || item.FROMDATE)}{(item.to_date || item.TODATE) && (item.to_date || item.TODATE) !== (item.from_date || item.FROMDATE) ? ` – ${dmy(item.to_date || item.TODATE)}` : ''}
               </Text>
             </View>
             {(item.no_of_days || item.leave_days) != null && (
