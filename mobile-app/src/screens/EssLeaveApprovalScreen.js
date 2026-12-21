@@ -5,6 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { moderateScale } from '../components/Theme';
 import { useTheme } from '../components/ThemeContext';
 import TeamAvatar from '../components/TeamAvatar';
+import LongTextBox from '../components/LongTextBox';
 import { LeaveApprovalsApi } from '../services/RevampApi';
 import { revampFileUrl } from '../constants/Config';
 import {
@@ -71,11 +72,12 @@ const LeaveDetails = ({ id }) => {
       <InfoRows rows={[
         ['Leave Balance', details.leaveBalance],
         ['Sandwich Leave', details.isSandwich ? 'Yes' : 'No'],
-        details.reason ? ['Reason', details.reason] : null,
         details.documents?.length ? ['Documents', (
           <View>{details.documents.map((d, i) => <FileLink key={i} url={revampFileUrl(d.href || d.name)} label={d.label || d.type || d.name} download={websiteDocument(id, i, d)} />)}</View>
         )] : null,
       ]} />
+      {/* Its own full-width box, not the narrow right-hand column (edited by Bindhu 21-12-2026) */}
+      <LongTextBox label="Reason" text={details.reason} full />
       <Text style={[s.sectionLabel, { color: theme.textMuted }]}>LEAVE DAYS</Text>
       <View style={[s.daysTable, { borderColor: theme.border }]}>
         <View style={[s.dayRow, { backgroundColor: theme.cardSoft }]}>
@@ -169,8 +171,10 @@ const EssLeaveApprovalScreen = ({ navigation, route }) => {
           row.LEAVESTATUS === 'Approved' && row.APPROVED_date ? ['Approved On', fmtDate(row.APPROVED_date)] : null,
           row.LEAVESTATUS === 'Rejected' && row.rejected_date ? ['Rejected By', row.rejected_by_name || '—'] : null,
           row.LEAVESTATUS === 'Rejected' && row.rejected_date ? ['Rejected On', fmtDate(row.rejected_date)] : null,
-          row.LEAVESTATUS === 'Rejected' && row.REMARKS ? ['Rejection Remarks', row.REMARKS] : null,
         ]} />
+        {/* edited by Bindhu 21-12-2026: the employee's reason on the card itself, for the authoriser and the approver */}
+        <LongTextBox label="Reason" text={row.Reason} />
+        {row.LEAVESTATUS === 'Rejected' && <LongTextBox label="Rejection Remarks" text={row.REMARKS} />}
         {/* A cancellation request whose month's attendance is already verified can't be confirmed or turned down (the
             server refuses both) — the website employee page's note instead of the buttons */}
         {tab === 'pending' && state.kind === 'pending' && state.cancellation && row.isAttendanceVerified && (

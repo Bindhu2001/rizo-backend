@@ -456,6 +456,8 @@ const SignupScreen = ({ navigation }) => {
       />
     );
   };
+  // Nothing here needs filling and nothing is filled: the last page can be skipped
+  const canSkipExtras = extraFields.every((f) => !String(extraValues[cfKey(f)] || '').trim() && !(f.required && f.field_type !== 'checkbox'));
   const pickExtraDate = (date) => {
     const f = extraDateField;
     if (f && date) setExtraValue(f, isoDate(date));
@@ -743,7 +745,9 @@ const SignupScreen = ({ navigation }) => {
         showAlert('error', 'LWF Already Registered', lwfV.message || 'This LWF number is already registered.');
         return;
       }
-      // Additional Details: all optional; a filled-in value must fit its field
+      setStep(7);
+    } else if (step === 7) {
+      // Additional Details: a mandatory one must be filled, a filled-in value must fit its field
       const extraErrs = Object.fromEntries(extraFields.map((f) => [cfKey(f), valueError(f, extraValues[cfKey(f)])]));
       const firstExtraError = Object.values(extraErrs).find(Boolean);
       if (firstExtraError) {
@@ -751,8 +755,6 @@ const SignupScreen = ({ navigation }) => {
         showAlert('warning', 'Check Additional Details', firstExtraError);
         return;
       }
-      setStep(7);
-    } else if (step === 7) {
       handleFinalSubmit();
     }
   };
@@ -1094,14 +1096,6 @@ const SignupScreen = ({ navigation }) => {
                   <CheckRow label="EPS Eligibility" value={epsEligibility} onToggle={() => setEpsEligibility(v => !v)} />
                 </View>
 
-                {/* Additional Details: the company's own fields, after LWF (as on the website) */}
-                {extraFields.length > 0 && (
-                  <View style={[st.toggleCard, { backgroundColor: theme.cardSoft, borderColor: theme.border }]}>
-                    <Text style={[st.toggleLabel, { color: theme.text, marginBottom: 14 }]}>Additional Details</Text>
-                    {extraFields.map(renderExtraField)}
-                  </View>
-                )}
-
                 {/* International Worker */}
                 <View style={[st.toggleCard, { backgroundColor: theme.cardSoft, borderColor: theme.border }]}>
                   <View style={st.toggleRow}>
@@ -1157,11 +1151,22 @@ const SignupScreen = ({ navigation }) => {
             {/* ══ STEP 7 — EDUCATION, EXPERIENCE, FAMILY, DOCUMENTS (optional) ══ */}
             {step === 7 && (
               <>
+                {/* Additional Details: the company's own fields, only when the company has some. On this last page, first
+                    (a mandatory one is not missed) — edited by Bindhu 21-12-2026, it was on Other Details */}
+                {extraFields.length > 0 && (
+                  <View style={{ marginBottom: 24 }}>
+                    <Text style={[st.cardTitle, { color: theme.text }]}>Additional Details</Text>
+                    <Text style={[st.cardSub, { color: theme.textLight, marginBottom: 16 }]}>Details your company asks for.{extraFields.some((f) => f.required && f.field_type !== 'checkbox') ? ' Fields with * are needed.' : ''}</Text>
+                    <View style={[st.toggleCard, { backgroundColor: theme.cardSoft, borderColor: theme.border }]}>
+                      {extraFields.map(renderExtraField)}
+                    </View>
+                  </View>
+                )}
                 <Text style={[st.cardTitle, { color: theme.text }]}>Education & Documents</Text>
                 <Text style={[st.cardSub, { color: theme.textLight, marginBottom: 16 }]}>Optional. Add what you can now, or skip this step and HR will help you later.</Text>
                 <SignupExtraDetails value={extraDetails} onChange={setExtraDetails} showAlert={showAlert} selfName={name.trim()} companyCode={companyCode} scanned={scannedDocs} />
                 <TouchableOpacity style={[st.nextBtn, { marginTop: 12 }]} onPress={nextStep} disabled={loading}>
-                  {loading ? <ActivityIndicator color="#FFF" /> : <><Text style={st.nextBtnText}>{Object.values(extraDetails).some((rows) => rows.length) ? 'Complete Signup' : 'Skip & Complete Signup'}</Text><ChevronRight color="#FFF" size={20} /></>}
+                  {loading ? <ActivityIndicator color="#FFF" /> : <><Text style={st.nextBtnText}>{!canSkipExtras || Object.values(extraDetails).some((rows) => rows.length) ? 'Complete Signup' : 'Skip & Complete Signup'}</Text><ChevronRight color="#FFF" size={20} /></>}
                 </TouchableOpacity>
                 {!!submitNote && <Text style={[st.cardSub, { color: theme.textLight, textAlign: 'center', marginTop: 10 }]}>{submitNote}</Text>}
               </>

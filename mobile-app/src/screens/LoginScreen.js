@@ -55,6 +55,11 @@ const LoginScreen = ({ navigation, route }) => {
 
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
 
+  // Signed out by the app itself (device reset, or the login used on another phone): why — edited by Bindhu 21-12-2026
+  useEffect(() => {
+    if (route?.params?.notice) showAlert('info', 'Signed out', route.params.notice);
+  }, [route?.params?.notice]);
+
   const passwordRef = useRef(null);
   const userIdRef = useRef(null);
 

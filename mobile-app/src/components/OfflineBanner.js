@@ -125,10 +125,21 @@ export const OfflinePageLayout = ({ route, navigationRef, children }) => {
   );
 };
 
+// edited by Bindhu 21-12-2026: offline only when a second look a moment later says so too. A phone going from Wi-Fi to
+// mobile data, or just woken up, has no network for an instant: one such look covered the whole page with the box until
+// the next look, 3 s later (user 2026-12-21: "sometimes flickering").
+const OFFLINE_RECHECK_MS = 1000;
+const looksOffline = async () => {
+  const state = await Network.getNetworkStateAsync();
+  return !state.isConnected || !state.isInternetReachable;
+};
+
 const OfflineBanner = ({ currentRoute, onBarVisibleChange, onStatusChange }) => {
   const [status, setStatus] = useState('online'); // 'online', 'offline', 'restored'
   const insets = useSafeAreaInsets();
   const slideAnim = React.useRef(new Animated.Value(-100)).current;
+  const restoredTimer = useRef(null); // "We are back !" going away; stopped when the internet is lost again
+  useEffect(() => () => clearTimeout(restoredTimer.current), []);
 
   useEffect(() => { onStatusChange?.(status); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -139,12 +150,21 @@ const OfflineBanner = ({ currentRoute, onBarVisibleChange, onStatusChange }) => 
   }, [status, currentRoute]);
 
   useEffect(() => {
+    let stopped = false;
+    let checking = false;
     const checkNetwork = async () => {
+      if (checking) return;
+      checking = true;
       try {
-        const state = await Network.getNetworkStateAsync();
-        const isActuallyOffline = !state.isConnected || !state.isInternetReachable;
+        let isActuallyOffline = await looksOffline();
+        if (isActuallyOffline && status !== 'offline') {
+          await new Promise((resolve) => setTimeout(resolve, OFFLINE_RECHECK_MS));
+          isActuallyOffline = await looksOffline();
+        }
+        if (stopped) return;
 
         if (isActuallyOffline && status !== 'offline') {
+          clearTimeout(restoredTimer.current);
           setStatus('offline');
           // Banner animation
           Animated.spring(slideAnim, {
@@ -157,22 +177,25 @@ const OfflineBanner = ({ currentRoute, onBarVisibleChange, onStatusChange }) => 
         } else if (!isActuallyOffline && status === 'offline') {
           setStatus('restored');
           SyncService.syncAll().catch(() => {});
-          setTimeout(() => {
+          clearTimeout(restoredTimer.current);
+          restoredTimer.current = setTimeout(() => {
             Animated.timing(slideAnim, {
               toValue: -100,
               duration: 500,
               useNativeDriver: true,
-            }).start(() => setStatus('online'));
+            }).start(() => setStatus((now) => (now === 'restored' ? 'online' : now))); // lost again meanwhile: stays offline
           }, 2000);
         }
       } catch (e) {
         console.log('Network check error', e);
+      } finally {
+        checking = false;
       }
     };
 
     checkNetwork();
     const interval = setInterval(checkNetwork, 3000);
-    return () => clearInterval(interval);
+    return () => { stopped = true; clearInterval(interval); };
   }, [status]);
 
   if (status === 'online') return null;

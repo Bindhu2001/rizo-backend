@@ -5,6 +5,7 @@ import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getLoggedUser, getLeavesLocal, saveNotificationLocal, markNotificationsAsReadLocal } from './LocalDB';
 import { clearShiftReminders, refreshShiftReminders } from './ShiftReminders';
+import * as Network from 'expo-network';
 import { clearRevampToken, PushTokenApi, AnnouncementsApi } from './RevampApi';
 import { API_ENDPOINTS } from '../constants/Config';
 import { countPendingApprovals, pendingApprovalsMessage } from './PendingApprovals';
@@ -243,8 +244,15 @@ class NotificationManager {
     await Notifications.setBadgeCountAsync(0).catch(() => {});
     await AsyncStorage.removeItem(APPROVAL_REMINDER_KEY).catch(() => {});
     // end
+    // edited by Bindhu 21-12-2026: offline the token is not asked for — the servers can't be told anyway, and an iPhone
+    // with no internet may never answer, which would leave "Signing out…" up for good (Terms screen, offline Agree).
+    let offline = false;
+    try {
+      const net = await Network.getNetworkStateAsync();
+      offline = !net.isConnected || !net.isInternetReachable;
+    } catch (_) {}
     let token = null;
-    try { token = await NotificationManager.getPushToken(); } catch (_) {}
+    try { if (!offline) token = await NotificationManager.getPushToken(); } catch (_) {}
     if (token) {
       // Detach from rizo-revamp first — it needs the sign-in that is cleared just below
       try {
@@ -469,10 +477,14 @@ TaskManager.defineTask(BG_TASK_NAME, async () => {
   }
 });
 
-// Silent push while the app is in the background or closed. Only PUNCH_SYNC is sent silently today, and
-// re-planning the reminders is harmless, so the payload (its shape differs between Android and iOS) isn't parsed.
+// Silent push while the app is in the background or closed: PUNCH_SYNC, SCHEDULE_SYNC and DEVICE_RESET. The payload
+// (its shape differs between Android and iOS) isn't parsed: every one checks the device and re-plans the reminders.
+// edited by Bindhu 21-12-2026: DEVICE_RESET (the website's Reset Device) — a phone that lost its device ID is signed
+// out here, before it is opened again (services/DeviceGuard.js; loaded here, not at the top: it imports SignOut.js,
+// which imports this file)
 TaskManager.defineTask(BG_PUSH_TASK_NAME, async () => {
   try {
+    await require('./DeviceGuard').onDeviceReset();
     await NotificationManager.onPunchSync();
   } catch (e) {
     console.log('[NotificationManager] silent push task failed:', e?.message);

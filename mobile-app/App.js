@@ -2,7 +2,7 @@ import React, { useEffect, useState, useContext, createContext } from 'react';
 
 export const OfflineBarContext = createContext(false);
 import { View, Text, ActivityIndicator, Platform, useWindowDimensions, Easing, BackHandler } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Home, Clock, Calendar, FileText, User, Send, CheckCircle } from 'lucide-react-native';
@@ -56,6 +56,7 @@ import { initDB, getLoggedUser, clearUserSession } from './src/services/LocalDB'
 import * as SQLite from 'expo-sqlite';
 import NotificationManager from './src/services/NotificationManager';
 import { signOutApp, SigningOutCover } from './src/services/SignOut';
+import { startDeviceGuard, onDeviceReset, onUserAction, onPageOpened } from './src/services/DeviceGuard';
 import * as Notifications from 'expo-notifications';
 
 const Tab = createBottomTabNavigator();
@@ -310,6 +311,10 @@ function AppContent() {
   const [offlineBarVisible, setOfflineBarVisible] = useState(false);
   const [networkStatus, setNetworkStatus] = useState('online'); // from OfflineBanner: 'online' | 'offline' | 'restored'
 
+  // edited by Bindhu 21-12-2026: the navigation's own background (behind every page and tab) in the theme's colour — it
+  // was light grey in dark theme too and flashed while a page opened
+  const navTheme = React.useMemo(() => ({ ...DefaultTheme, colors: { ...DefaultTheme.colors, background: theme.bg } }), [theme.bg]);
+
   const lastNotifResponse = Notifications.useLastNotificationResponse();
 
   // Short-hours alert → Regularisation, HR query → its thread, announcement → Announcements,
@@ -369,6 +374,8 @@ function AppContent() {
         NotificationManager.onPunchSync().catch(() => {});
         return;
       }
+      // edited by Bindhu 21-12-2026: the admin reset this employee's device — checked at once, wherever the app is
+      if (pushType === 'DEVICE_RESET') { onDeviceReset(); return; }
       NotificationManager.recordPush(notification);
     });
     const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
@@ -381,11 +388,14 @@ function AppContent() {
     };
   }, []);
 
+  useEffect(() => startDeviceGuard(navigationRef), []);
+
   const content = (
     <OfflineStatusContext.Provider value={networkStatus}>
     <OfflineBarContext.Provider value={offlineBarVisible}>
       <NavigationContainer
         ref={navigationRef}
+        theme={navTheme}
         onStateChange={(state) => {
           notePageCount(state); // a page left: the quick second Back is ignored (ignoreQuickSecondBack)
           const route = state?.routes[state.index];
@@ -397,6 +407,7 @@ function AppContent() {
             currentState = nestedRoute.state;
           }
           setCurrentRoute(currentName);
+          onPageOpened(); // still this login's phone? (services/DeviceGuard.js)
           setAuditScreen(currentName); // audit trail: "opened <screen>" (services/AuditTrail.js)
         }}
       >
@@ -455,14 +466,20 @@ function AppContent() {
     </OfflineStatusContext.Provider>
   );
 
-  if (!isLargeScreen) return content;
+  // edited by Bindhu 21-12-2026: every touch in the app (a tap, a swipe, on any page) asks whether this is still the
+  // login's phone (services/DeviceGuard.js). Only listened to on its way down: the pages get every touch as before.
+  const guarded = (
+    <View style={{ flex: 1, backgroundColor: theme.bg }} collapsable={false} onTouchStartCapture={onUserAction}>{content}</View>
+  );
+
+  if (!isLargeScreen) return guarded;
 
   // Tablet: cap to a phone-like width and center it, rather than stretching
   // every phone-designed screen across the full iPad width.
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg, alignItems: 'center' }}>
       <View style={{ flex: 1, width: '100%', maxWidth: LARGE_SCREEN_CAPPED_WIDTH }}>
-        {content}
+        {guarded}
       </View>
     </View>
   );

@@ -16,6 +16,7 @@ import { SHADOWS, COLORS, moderateScale, KEYBOARD_AVOID_BEHAVIOR } from '../comp
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the focused field above the keyboard
 import { useTheme } from '../components/ThemeContext';
+import { useKeptList } from '../services/KeptList';
 import { API_ENDPOINTS } from '../constants/Config';
 import { format } from 'date-fns';
 import NotificationManager from '../services/NotificationManager';
@@ -819,6 +820,7 @@ const AttendanceRegScreen = ({ navigation, route }) => {
     return () => sub.remove();
   }, [view, navigation]);
 
+  const kept = useKeptList(); // the month on screen stays while it loads again (edited by Bindhu 21-12-2026)
   const onRefresh = async () => {
     setRefreshing(true);
     await fetchData();
@@ -827,8 +829,9 @@ const AttendanceRegScreen = ({ navigation, route }) => {
 
   const fetchData = useCallback(async () => {
     if (!user) return;
-    setLoading(true);
     const mk = monthKey(selectedMonth);
+    const load = kept.start(mk);
+    setLoading(load.isNew);
     try {
       const [attResp, regResp] = await Promise.all([
         axios.post(API_ENDPOINTS.ATTENDANCE_LOGS, { user_id: user.user_id, month: mk }, { timeout: 10000 }).catch(() => null),
@@ -842,18 +845,21 @@ const AttendanceRegScreen = ({ navigation, route }) => {
         return [];
       };
 
-      setAttLogs(getSafeArray(attResp));
-      setRegLogs(getSafeArray(regResp));
+      if (!load.latest()) return;
+      // No answer to one of them: what is on screen stays
+      if (attResp || load.isNew) setAttLogs(getSafeArray(attResp));
+      if (regResp || load.isNew) setRegLogs(getSafeArray(regResp));
+      if (attResp && regResp) load.loaded();
+      else if (load.isNew) load.failed();
     } catch (e) {
       console.log('Error', e);
-      setAttLogs([]);
-      setRegLogs([]);
+      if (load.latest() && load.isNew) { setAttLogs([]); setRegLogs([]); load.failed(); }
     } finally {
-      setLoading(false);
+      if (load.latest()) setLoading(false);
     }
   }, [user?.user_id, selectedMonth]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  // On opening, on coming back and on another month (it was asked twice each time)
 
   useFocusEffect(
     useCallback(() => {

@@ -14,6 +14,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, SHADOWS , moderateScale, SCREEN_WIDTH } from '../components/Theme';
 import { useTheme } from '../components/ThemeContext';
 import axios from 'axios';
+import { useKeptList } from '../services/KeptList';
 import { API_ENDPOINTS } from '../constants/Config';
 import { rizoNewFor } from '../services/CompanyFeatures';
 import { PayslipsApi } from '../services/RevampApi';
@@ -28,6 +29,7 @@ const SalaryScreen = ({ navigation, route }) => {
   const user = route?.params?.user;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const kept = useKeptList(); // the slips on screen stay while they load again (edited by Bindhu 21-12-2026)
   const [salarySlips, setSalarySlips] = useState([]);
   const [grossSalary, setGrossSalary] = useState(0);
   // The slip being prepared: { month, kind: 'download' | 'view' } — one at a time
@@ -53,8 +55,9 @@ const SalaryScreen = ({ navigation, route }) => {
   };
 
   const fetchSalaryData = async () => {
+    const load = kept.start('all');
     try {
-      setLoading(true);
+      setLoading(load.isNew);
       // Fetch Monthly Gross
       const grossRes = await axios.post(API_ENDPOINTS.MONTHLY_GROSS, { user_id: user.user_id }, { timeout: 10000 });
       if (grossRes.data?.success && grossRes.data?.data?.gross_salary) {
@@ -79,8 +82,10 @@ const SalaryScreen = ({ navigation, route }) => {
         const slipRes = await axios.post(API_ENDPOINTS.SALARY_SLIP, { user_id: user.user_id }, { timeout: 10000 });
         if (slipRes.data?.success && Array.isArray(slipRes.data?.data)) {
           setSalarySlips(slipRes.data.data);
+          loaded = true;
         }
       }
+      if (loaded) load.loaded();
     } catch (e) {
       console.log('Error fetching salary data', e.message);
       // Fallback data for showcase if API fails
@@ -88,7 +93,7 @@ const SalaryScreen = ({ navigation, route }) => {
         // Alert.alert('Error', 'Unable to fetch salary details at the moment.');
       }
     } finally {
-      setLoading(false);
+      if (load.latest()) setLoading(false);
     }
   };
 

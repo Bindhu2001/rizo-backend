@@ -5,11 +5,12 @@ import {
 } from 'react-native';
 import { Text, TextInput, badgeBg, iconColor, iconOnPurple, iconOnTint, tintBg, tintBorder } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
+import LongTextBox from '../components/LongTextBox';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
 import {
   ChevronLeft, ChevronDown, XCircle, Calendar as CalendarIcon,
-  Clock, Info, ClipboardList, CheckCircle, ShieldCheck,
+  Clock, ClipboardList, CheckCircle, ShieldCheck,
 } from 'lucide-react-native';
 import { COLORS, SHADOWS, moderateScale, KEYBOARD_AVOID_BEHAVIOR } from '../components/Theme';
 import KeyboardSafeView from '../components/KeyboardSafeView';
@@ -18,6 +19,7 @@ import { useTheme } from '../components/ThemeContext';
 import axios from 'axios';
 import { useFocusEffect } from '@react-navigation/native';
 import { useMonthInPeriod, monthOptions, calendarPeriod } from '../services/WorkPeriod';
+import { useKeptList, usePull } from '../services/KeptList';
 import { API_ENDPOINTS } from '../constants/Config';
 import { dmy } from '../services/DateText'; // dates as dd-mm-yyyy (edited by Bindhu 19-12-2026)
 
@@ -73,6 +75,10 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const user = route?.params?.user;
+  // The lists stay on screen while they load again (edited by Bindhu 21-12-2026)
+  const keptPending = useKeptList();
+  const keptHistory = useKeptList();
+  const [pulling, pull] = usePull();
 
   const [loading, setLoading] = useState(true);
   const [sections, setSections] = useState([]);
@@ -99,8 +105,14 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
 
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
 
+  // A request just handled leaves the list at once (the list isn't hidden while it loads again)
+  const dropRequest = (id) => setSections((prev) => prev
+    .map((sec) => ({ ...sec, data: sec.data.filter((l) => String(l.LEAVEENTRYID || l.leave_id) !== String(id)) }))
+    .filter((sec) => sec.data.length));
+
   const fetchData = async (month) => {
-    setLoading(true);
+    const load = keptPending.start(month);
+    setLoading(load.isNew);
     try {
       const formData = new FormData();
       formData.append('user_id', user.user_id);
@@ -112,6 +124,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
         // Cancellation requests waiting on this person; if this call fails the other requests still show
         axios.post(`${API_ENDPOINTS.LEAVE_CANCELLATION_LIST}?user_id=${user.user_id}`, { user_id: user.user_id }).catch(() => null),
       ]);
+      if (!load.latest()) return;
       const cd = cancelRes?.data?.success ? (cancelRes.data.data || {}) : {};
       // Someone who is both authoriser and approver gets the same request in both lists — once is enough
       const seenCancel = new Set();
@@ -158,11 +171,12 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
       } else {
         setSections([]);
       }
+      load.loaded();
     } catch (e) {
       console.log('LeaveApproval fetch error', e);
-      setSections([]);
+      if (load.latest() && load.isNew) { setSections([]); load.failed(); }
     } finally {
-      setLoading(false);
+      if (load.latest()) setLoading(false);
     }
   };
 
@@ -190,8 +204,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
               // An authorised / approved leave isn't cancelled at once: it becomes a cancellation request, which its
               // authoriser / approver confirms under Pending > Cancellation Requests
               showResultAlert('success', 'Request Made', 'A cancellation request has been made for this leave. It is confirmed under Pending › Cancellation Requests.');
-              fetchHistory(currentMonthStr, histFilter);
-              fetchData(currentMonthStr);
+              await Promise.all([fetchHistory(currentMonthStr, histFilter), fetchData(currentMonthStr)]); // the button stays busy until then
             } else {
               showResultAlert('error', 'Failed', res.data?.message || 'Could not cancel leave.');
             }
@@ -234,6 +247,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
                 showResultAlert('success', 'Done', confirm
                   ? 'The leave has been cancelled and the leave balance restored.'
                   : 'The leave stays as it was. The cancellation request was turned down.');
+                dropRequest(leaveId);
                 fetchData(currentMonthStr);
               } else {
                 showResultAlert('error', 'Notice', res.data?.message || 'Action failed.');
@@ -249,7 +263,8 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
   };
 
   const fetchHistory = async (month, filter) => {
-    setHistLoading(true);
+    const load = keptHistory.start(`${month} ${filter}`);
+    setHistLoading(load.isNew);
     try {
       // Send the month under several common parameter names so whichever one
       // the backend honours, the right month is returned.
@@ -276,12 +291,14 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
         const b = ym(it.TODATE || it.to_date) || a;
         return !!a && a <= month && month <= b;
       });
+      if (!load.latest()) return;
       setHistoryData(filtered);
+      load.loaded();
     } catch (e) {
       console.log('Leave approved list error', e);
-      setHistoryData([]);
+      if (load.latest() && load.isNew) { setHistoryData([]); load.failed(); }
     } finally {
-      setHistLoading(false);
+      if (load.latest()) setHistLoading(false);
     }
   };
 
@@ -331,6 +348,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
       if (res.data?.success) {
+        dropRequest(item.LEAVEENTRYID || item.leave_id);
         showAlert('success', 'Success', `Leave request ${action.toLowerCase()} successfully.`, [
           { text: 'OK', onPress: () => fetchData(currentMonthStr) }
         ]);
@@ -392,10 +410,7 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
           </View>
 
           {/* Reason */}
-          <View style={[s.reasonBox, { backgroundColor: theme.cardSoft }]}>
-            <Info size={14} color={theme.textMuted} />
-            <Text style={[s.reasonText, { color: theme.textLight }]}>{(item.reason || item.Reason || '').trim() || 'No reason provided'}</Text>
-          </View>
+          <LongTextBox label="Reason" text={(item.reason || item.Reason || '').trim() || 'No reason provided'} />
 
           {section.key === 'cancellation' ? (
             <>
@@ -494,8 +509,8 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
             )}
             contentContainerStyle={[s.list, { paddingBottom: bottomPad }]}
             ListEmptyComponent={<View style={s.empty}><ClipboardList color={theme.textMuted} size={60} /><Text style={[s.emptyText, { color: theme.textMuted }]}>No pending requests</Text></View>}
-            onRefresh={() => fetchData(currentMonthStr)}
-            refreshing={loading}
+            onRefresh={() => pull(() => fetchData(currentMonthStr))}
+            refreshing={pulling}
             stickySectionHeadersEnabled={false}
           />
         )
@@ -515,8 +530,8 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
               data={historyData}
               keyExtractor={(item, idx) => String(item.LEAVEENTRYID || idx)}
               contentContainerStyle={[s.list, { paddingBottom: bottomPad }]}
-              onRefresh={() => fetchHistory(currentMonthStr, histFilter)}
-              refreshing={histLoading}
+              onRefresh={() => pull(() => fetchHistory(currentMonthStr, histFilter))}
+              refreshing={pulling}
               ListEmptyComponent={<View style={s.empty}><ClipboardList color={theme.textMuted} size={60} /><Text style={[s.emptyText, { color: theme.textMuted }]}>No records found</Text></View>}
               renderItem={({ item }) => {
                 const f = histMeta;
@@ -541,11 +556,9 @@ const LeaveApprovalScreen = ({ navigation, route }) => {
                           </View>
                         ) : null}
                       </View>
-                      {item.REMARKS ? (
-                        <View style={[s.histRemarkBox, { backgroundColor: theme.cardSoft }]}>
-                          <Text style={[s.histRemarkText, { color: theme.textLight }]} numberOfLines={2}>{item.REMARKS}</Text>
-                        </View>
-                      ) : null}
+                      {/* edited by Bindhu 21-12-2026: the employee's reason here too, and both in full with Read more */}
+                      <LongTextBox label="Reason" text={item.reason || item.Reason} style={s.histTextBox} />
+                      <LongTextBox label="Remarks" text={item.REMARKS} style={s.histTextBox} />
                       {/* Who rejected and when (stored since 2026-11-07; older rejections have no date) */}
                       {item.LEAVESTATUS === 'Rejected' && item.rejected_date ? (
                         <Text style={[s.histDateText, { color: '#DC2626', marginTop: 4 }]}>
@@ -728,12 +741,6 @@ const s = StyleSheet.create({
   detailItem: { flexDirection: 'row', alignItems: 'center', gap: moderateScale(6) },
   detailText: { fontSize: moderateScale(13), color: '#4B5563', fontWeight: '600' },
 
-  reasonBox: {
-    flexDirection: 'row', backgroundColor: '#F9FAFB', padding: moderateScale(10),
-    borderRadius: moderateScale(10), gap: moderateScale(8), marginBottom: moderateScale(14),
-  },
-  reasonText: { fontSize: moderateScale(12), color: '#6B7280', flex: 1, fontStyle: 'italic' },
-
   actions: { flexDirection: 'row', gap: moderateScale(12) },
   cancelAsk: { fontSize: moderateScale(12), fontWeight: '700', marginBottom: moderateScale(10) },
   actionBtn: {
@@ -797,8 +804,7 @@ const s = StyleSheet.create({
   histDateText: { fontSize: moderateScale(12), color: '#4B5563', fontWeight: '600', flex: 1 },
   histDaysBadge: { paddingHorizontal: moderateScale(8), paddingVertical: 2, borderRadius: moderateScale(6) },
   histDaysText: { fontSize: moderateScale(11), fontWeight: '700' },
-  histRemarkBox: { backgroundColor: '#F9FAFB', borderRadius: moderateScale(8), padding: moderateScale(8), marginBottom: moderateScale(8) },
-  histRemarkText: { fontSize: moderateScale(11), color: '#6B7280', fontStyle: 'italic' },
+  histTextBox: { marginBottom: moderateScale(8) },
   histCancelBtn: {
     borderWidth: 1.5, borderColor: '#DC2626', borderRadius: moderateScale(10),
     paddingVertical: moderateScale(9), alignItems: 'center', justifyContent: 'center', marginTop: 4,

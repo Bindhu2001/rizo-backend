@@ -4,6 +4,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Network from 'expo-network';
 import { ShieldCheck, Square, SquareCheckBig, X } from 'lucide-react-native';
 import { Text, tintBg } from './AppText';
 import CustomAlert from './CustomAlert';
@@ -16,9 +17,19 @@ import { fetchTermsDocument, acceptTerms, dismissTermsForNow, OFFLINE_SIGN_IN } 
 // "I have read and agree" box, Disagree (= sign out) and Agree (enabled once ticked). The texts come from the server
 // (platform admin console), so changing them needs no new app version. If the server can't be reached the employee
 // is let in and asked again on a later app open.
-// onSignOut: the app's usual sign-out (App.js), run on Disagree.
+// onSignOut: the app's usual sign-out (App.js), run on Disagree and on closing the offline note after Agree.
 // initialDoc: the text, already loaded when the server was asked before the screen opened (services/TermsConsent.js
 // checkTerms) - shown at once, no loading. edited by Bindhu 15-12-2026
+
+// The phone itself has no internet (same rule as components/OfflineBanner.js)
+const isOffline = async () => {
+  try {
+    const state = await Network.getNetworkStateAsync();
+    return !state.isConnected || !state.isInternetReachable;
+  } catch (_) {
+    return false;
+  }
+};
 
 const TermsScreen = ({ user, onSignOut, initialDoc }) => {
   const theme = useTheme();
@@ -29,6 +40,7 @@ const TermsScreen = ({ user, onSignOut, initialDoc }) => {
   const [saving, setSaving] = useState(false);
   const [full, setFull] = useState(null); // 'terms' | 'privacy'
   const [alertCfg, setAlertCfg] = useState(null);
+  const offlineSignOut = useRef(false); // the offline note is up: closing it signs out
 
   const load = async () => {
     setLoading(true);
@@ -67,16 +79,26 @@ const TermsScreen = ({ user, onSignOut, initialDoc }) => {
         setAlertCfg({ type: 'info', title: 'Updated', message: 'The terms were just updated. Please read the new version.' });
       }
     } catch (e) {
-      // edited by Bindhu 18-12-2026: only OK, which just closes the note — the employee stays here and taps Agree
-      // again once online (user 2026-12-18: the grey "Sign Out" looked like OK and signed them out). No "Later" into
-      // Home without agreeing; signing out is only through Disagree. No connection = only the offline sentence.
+      // edited by Bindhu 21-12-2026: offline, OK (or Android back) on the note signs out to the Login page, like the
+      // splash does (user 2026-12-21; before, it only closed the note and the employee stayed here). A slow or
+      // unreachable server while the phone is online is not "offline": "Couldn't save", and they stay to try again.
       const noConnection = !!e?.isAxiosError && !e?.response;
-      setAlertCfg(noConnection
-        ? { type: 'error', title: '', message: OFFLINE_SIGN_IN }
-        : { type: 'error', title: 'Couldn’t save', message: 'Please try again.' });
+      if (noConnection && await isOffline()) {
+        offlineSignOut.current = true;
+        setAlertCfg({ type: 'error', title: '', message: OFFLINE_SIGN_IN });
+      } else {
+        setAlertCfg({ type: 'error', title: 'Couldn’t save', message: 'Please try again.' });
+      }
     } finally {
       setSaving(false);
     }
+  };
+
+  const closeAlert = () => {
+    setAlertCfg(null);
+    if (!offlineSignOut.current) return;
+    offlineSignOut.current = false;
+    signOut();
   };
 
   const fullTitle = full === 'privacy' ? 'Privacy Policy' : 'Terms & Conditions';
@@ -151,7 +173,7 @@ const TermsScreen = ({ user, onSignOut, initialDoc }) => {
         theme={theme}
       />
 
-      <CustomAlert config={alertCfg} onClose={() => setAlertCfg(null)} />
+      <CustomAlert config={alertCfg} onClose={closeAlert} />
     </View>
   );
 };

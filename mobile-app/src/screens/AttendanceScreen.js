@@ -15,6 +15,7 @@ import { useTheme } from '../components/ThemeContext';
 import axios from 'axios';
 import { useFocusEffect } from '@react-navigation/native';
 import { initDB } from '../services/LocalDB';
+import { useKeptList } from '../services/KeptList';
 import { useWorkPeriod, calendarPeriod, monthOptions, currentPeriodMonth, outsidePeriod } from '../services/WorkPeriod';
 import { API_ENDPOINTS } from '../constants/Config';
 import { format } from 'date-fns';
@@ -62,6 +63,7 @@ const AttendanceScreen = ({ navigation, route }) => {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const kept = useKeptList(); // the month on screen stays while it loads again (edited by Bindhu 21-12-2026)
   // This month in India time (toISOString is UTC: from 00:00 to 05:30 on the 1st it gave last month)
   const [currentMonthStr, setCurrentMonthStr] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
   const [showMonthPicker, setShowMonthPicker] = useState(false);
@@ -93,7 +95,8 @@ const AttendanceScreen = ({ navigation, route }) => {
   const pastMonths = monthOptions(months);
 
   const fetchData = async (month) => {
-    setLoading(true);
+    const load = kept.start(month);
+    setLoading(load.isNew);
     try {
       const attRes = await axios.post(API_ENDPOINTS.ATTENDANCE_PUNCHES, {
         user_id: user.user_id, month
@@ -111,12 +114,14 @@ const AttendanceScreen = ({ navigation, route }) => {
         parsed = Object.values(resData.data);
       }
       console.log('[AttendanceScreen] Fetched', parsed.length, 'records for', month);
+      if (!load.latest()) return;
       setLogs(parsed);
+      load.loaded();
     } catch (e) {
       console.log('Fetch error', e?.response?.data || e.message);
-      setLogs([]);
+      if (load.latest() && load.isNew) { setLogs([]); load.failed(); }
     } finally {
-      setLoading(false);
+      if (load.latest()) setLoading(false);
     }
   };
 

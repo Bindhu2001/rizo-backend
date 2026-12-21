@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useContext } from 'react';
+import React, { useState, useEffect, useRef, useContext, useCallback } from 'react';
 import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import {
   View, StyleSheet, TouchableOpacity,
@@ -152,6 +152,10 @@ const ListGroup = ({ title, rows, empty, renderItem, icon: Icon, tint = 'purple'
   );
 };
 
+// The signed-in employee's Additional Details as last loaded (kept while the app is open)
+let lastAdditional = { userId: null, fields: [] };
+const additionalOf = (userId) => (userId && lastAdditional.userId === userId ? lastAdditional.fields : []);
+
 const SectionItem = ({ iconBg, icon, title, subtitle, onPress, last }) => {
   const theme = useTheme();
   return (
@@ -216,17 +220,25 @@ const ProfileScreen = ({ navigation, route }) => {
     return navigation.addListener('focus', refreshUnread);
   }, [navigation]);
   const [section, setSection] = useState(null);
-  // Bank & Statutory > Additional Details: the company's own fields (website Company Profile > Additional Fields) with
-  // this employee's values, for a company on the new Rizo server. Loaded when the section opens; [] when none.
-  const [additional, setAdditional] = useState([]);
-  useEffect(() => {
-    if (section !== 'other' || !rizoNew) return undefined;
-    let live = true;
+  // Profile > Additional Details: the company's own fields (website Company Profile > Additional Fields) with this
+  // employee's values, for a company on the new Rizo server. Its own tile, only when the company has such fields
+  // (edited by Bindhu 21-12-2026; it was inside Bank & Statutory). Loaded when Profile is shown and when the tile opens;
+  // the last list is remembered while the app is open, so the tile is there at once the next time.
+  const [additional, setAdditional] = useState(() => additionalOf(user?.user_id));
+  const loadAdditional = useCallback(() => {
+    if (!rizoNew || !user?.user_id) return;
     AdditionalDetailsApi.mine()
-      .then((r) => { if (live) setAdditional(Array.isArray(r?.fields) ? r.fields : []); })
-      .catch(() => {});
-    return () => { live = false; };
-  }, [section, rizoNew]);
+      .then((r) => {
+        const fields = Array.isArray(r?.fields) ? r.fields : [];
+        lastAdditional = { userId: user.user_id, fields };
+        setAdditional(fields);
+      })
+      .catch(() => {}); // no answer: what is shown stays
+  }, [rizoNew, user?.user_id]);
+  useEffect(() => {
+    loadAdditional();
+    return navigation.addListener('focus', loadAdditional);
+  }, [navigation, loadAdditional]);
   const [alertCfg, setAlertCfg] = useState(null);
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
   // The company's plan can lock Announcements and the Assets & Documents rows (loaded with the menus by Home).
@@ -662,14 +674,18 @@ const ProfileScreen = ({ navigation, route }) => {
           <Field icon={Ear} tint="pink" label="Hearing" value={yesNo(d.hearing)} chip />
           <Field icon={Eye} tint="indigo" label="Visual" value={yesNo(d.visual)} chip />
         </Group>
-        {additional.length > 0 && (
-          <Group title="Additional Details">
-            {additional.map((a, i) => (
-              <Field key={`${a.label}-${i}`} icon={ListPlus} tint="purple" label={a.label} value={dash(a.value)} last={i === additional.length - 1} />
-            ))}
-          </Group>
-        )}
       </>
+    ));
+  }
+
+  // ── ADDITIONAL DETAILS (the company's own fields) ───────────────────────────
+  if (section === 'additional') {
+    return renderSectionView('Additional Details', (
+      <Group title="Asked by your company">
+        {additional.map((a, i) => (
+          <Field key={`${a.label}-${i}`} icon={ListPlus} tint="purple" label={a.label} value={dash(a.value)} last={i === additional.length - 1} />
+        ))}
+      </Group>
     ));
   }
 
@@ -825,8 +841,16 @@ const ProfileScreen = ({ navigation, route }) => {
             iconBg="#F0FDF4" icon={<Landmark color="#16A34A" size={20} />}
             title="Bank & Statutory" subtitle="Bank, PF, ESI & worker info"
             onPress={() => openSection('other')}
-            last
+            last={!additional.length}
           />
+          {additional.length > 0 && (
+            <SectionItem
+              iconBg="#F5F3FF" icon={<ListPlus color="#6D28D9" size={20} />}
+              title="Additional Details" subtitle="Other details your company asks for"
+              onPress={() => { loadAdditional(); openSection('additional'); }}
+              last
+            />
+          )}
         </View>
 
         {/* The web employee login's About Me › My Assets, Generated Documents and My Documents. DigitalOcean

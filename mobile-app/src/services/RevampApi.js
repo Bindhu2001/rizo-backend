@@ -113,7 +113,7 @@ export const HrQueriesApi = {
 };
 
 // The app's audit trail (services/AuditTrail.js) → the company's Audit Trail report. Only Rizo-new companies (the server decides: $doCompanyCodes) have it.
-// Profile > Bank & Statutory > Additional Details: the company's extra fields with this employee's values (read-only)
+// Profile > Additional Details: the company's extra fields with this employee's values (read-only)
 export const AdditionalDetailsApi = {
   mine: () => request('get', '/additional-details'),
 };

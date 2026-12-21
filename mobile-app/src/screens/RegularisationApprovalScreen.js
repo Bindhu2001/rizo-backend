@@ -14,6 +14,7 @@ import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the f
 import { useTheme } from '../components/ThemeContext';
 import axios from 'axios';
 import { useFocusEffect } from '@react-navigation/native';
+import { useKeptList, usePull } from '../services/KeptList';
 import { API_ENDPOINTS } from '../constants/Config';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
 import { useMonthInPeriod, monthOptions, calendarPeriod } from '../services/WorkPeriod';
@@ -33,6 +34,10 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const user = route?.params?.user;
+  // The lists stay on screen while they load again (edited by Bindhu 21-12-2026)
+  const keptPending = useKeptList();
+  const keptHistory = useKeptList();
+  const [pulling, pull] = usePull();
   const [loading, setLoading] = useState(true);
   // This month in India time (toISOString is UTC: from 00:00 to 05:30 on the 1st it gave last month)
   const [currentMonthStr, setCurrentMonthStr] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
@@ -70,7 +75,8 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
   }, [user, navigation]);
 
   const fetchData = async (month) => {
-    setLoading(true);
+    const load = keptPending.start(month);
+    setLoading(load.isNew);
     try {
       const formData = new FormData();
       formData.append('user_id', user.user_id);
@@ -79,33 +85,38 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
       const res = await axios.post(`${API_ENDPOINTS.REGULARISATION_HIERARCHY}?user_id=${user.user_id}&month=${month}`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
+      if (!load.latest()) return;
       if (res.data && res.data.success) {
         setRequests(res.data.data || []);
       } else {
         setRequests([]);
       }
+      load.loaded();
     } catch (e) {
       console.log('Fetch error', e);
-      setRequests([]);
+      if (load.latest() && load.isNew) { setRequests([]); load.failed(); }
     } finally {
-      setLoading(false);
+      if (load.latest()) setLoading(false);
     }
   };
 
   const fetchHistory = async (month, filter) => {
-    setHistLoading(true);
+    const load = keptHistory.start(`${month} ${filter}`);
+    setHistLoading(load.isNew);
     try {
       const res = await axios.post(API_ENDPOINTS.REGULARISATION_APPROVED_LIST, {
         user_id: user.user_id,
         month_year: `${month}-01`,
         filter,
       });
+      if (!load.latest()) return;
       setHistoryData(res.data?.success === 1 ? (res.data.data || []) : []);
+      load.loaded();
     } catch (e) {
       console.log('Reg approved list error', e);
-      setHistoryData([]);
+      if (load.latest() && load.isNew) { setHistoryData([]); load.failed(); }
     } finally {
-      setHistLoading(false);
+      if (load.latest()) setHistLoading(false);
     }
   };
 
@@ -129,7 +140,7 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
             });
             if (res.data?.success === 1 || res.data?.success === true) {
               showAlert('success', 'Cancelled', res.data?.message || 'Regularisation has been cancelled successfully.');
-              fetchHistory(currentMonthStr, histFilter);
+              await fetchHistory(currentMonthStr, histFilter); // the button stays busy until the list is new
             } else {
               showAlert('error', 'Cannot Cancel', res.data?.message || 'Could not cancel regularisation.');
             }
@@ -172,6 +183,9 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
       if (res.data && res.data.success) {
+        // The request just handled leaves the list at once (the list isn't hidden while it loads again)
+        const doneId = String(actionModal.item.id || actionModal.item.emp_attendance_regularisation_pkey);
+        setRequests((prev) => prev.filter((r) => String(r.id || r.emp_attendance_regularisation_pkey) !== doneId));
         showAlert('success', 'Success', `Request ${actionModal.type === 'APPROVE' ? 'approved' : 'rejected'} successfully.`, [
           { text: 'OK', onPress: () => fetchData(currentMonthStr) }
         ]);
@@ -283,8 +297,8 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
               </View>
             )
           }
-          refreshing={loading}
-          onRefresh={() => fetchData(currentMonthStr)}
+          refreshing={loading || pulling}
+          onRefresh={() => pull(() => fetchData(currentMonthStr))}
         />
       ) : (
         <View style={{ flex: 1 }}>
@@ -302,8 +316,8 @@ const RegularisationApprovalScreen = ({ navigation, route }) => {
               data={historyData}
               keyExtractor={(item, idx) => String(item.id || item.emp_attendance_regularisation_pkey || idx)}
               contentContainerStyle={[s.list, { paddingBottom: bottomPad }]}
-              onRefresh={() => fetchHistory(currentMonthStr, histFilter)}
-              refreshing={histLoading}
+              onRefresh={() => pull(() => fetchHistory(currentMonthStr, histFilter))}
+              refreshing={pulling}
               ListEmptyComponent={
                 <View style={s.empty}>
                   <ClipboardList color={theme.textMuted} size={60} />

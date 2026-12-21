@@ -24,6 +24,7 @@ import { useAttachmentOpener } from '../components/ImagePreview';
 import { pickPhotoAttachment, takePhotoAttachment, MAX_ATTACHMENT_BYTES } from '../services/AttachmentPicker';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
+import { useKeptList } from '../services/KeptList';
 import { API_ENDPOINTS, IMAGE_ROOT, revampFileUrl } from '../constants/Config';
 import { LeaveApprovalsApi } from '../services/RevampApi';
 import { FilterBar, ALL, valueFilterOptions, monthOf, rangeInMonth, fmtMonth } from '../components/EssUi';
@@ -121,8 +122,11 @@ const h = StyleSheet.create({
   title: { fontSize: moderateScale(18), fontWeight: '800', color: COLORS.text },
 });
 
+// The leave reason's length, the same on the website (rizo-revamp lib/leaveReason.ts) — edited by Bindhu 21-12-2026
+const REASON_MAX = 200;
+
 // ─── History Card ─────────────────────────────────────────────────────────────
-const HistoryCard = ({ item, onCancel, cancelling, userId }) => {
+const HistoryCard = ({ item, onCancel, cancelling, userId, onFileError }) => {
   const theme = useTheme();
   const [expanded, setExpanded] = useState(false);
   const sc = statusColor(item.leave_status);
@@ -134,7 +138,9 @@ const HistoryCard = ({ item, onCancel, cancelling, userId }) => {
   const fileName = (item.file_name || '').split(',')[0].trim();
 
   // A photo and a PDF both open in the app (components/ImagePreview.js)
-  const { open: openFile, viewer } = useAttachmentOpener();
+  // edited by Bindhu 21-12-2026: fileBusy = the file is downloading (spinner on the button); a file that can't be opened
+  // is said, both as on My Expense
+  const { open: openFile, viewer, busy: fileBusy } = useAttachmentOpener(onFileError);
   const openAttachment = () => {
     // A document uploaded on the website (/uploads/...: by HR or on the web login) is on the new server behind its
     // login: saved with the app's token, then shown in the app (edited by Bindhu 18-12-2026)
@@ -232,9 +238,12 @@ const HistoryCard = ({ item, onCancel, cancelling, userId }) => {
               <TouchableOpacity
                 style={[hc.fileChip, { backgroundColor: theme.cardSoft, borderColor: theme.border }]}
                 onPress={openAttachment}
+                disabled={fileBusy}
                 activeOpacity={0.7}
               >
-                <FileText color="#DC2626" size={14} style={{ marginRight: 6 }} />
+                {fileBusy
+                  ? <ActivityIndicator size="small" color="#DC2626" style={{ marginRight: 6 }} />
+                  : <FileText color="#DC2626" size={14} style={{ marginRight: 6 }} />}
                 <Text style={[hc.fileChipText, { color: theme.textLight }]}>View Attachment</Text>
               </TouchableOpacity>
             )}
@@ -481,6 +490,9 @@ const LeaveScreen = ({ navigation, route }) => {
   const user = route?.params?.user;
 
   const [view, setView] = useState('DASHBOARD');
+  // Leaves and Leave History stay on screen while they load again (edited by Bindhu 21-12-2026)
+  const keptLeaves = useKeptList();
+  const keptHistory = useKeptList();
   const [selectedLeave, setSelectedLeave] = useState(null);
   const [leaveBalances, setLeaveBalances] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -565,15 +577,18 @@ const LeaveScreen = ({ navigation, route }) => {
 
   // ── Fetch ────────────────────────────────────────────────────────────────────
   const fetchAll = async () => {
-    setLoading(true);
+    const load = keptLeaves.start('all');
+    setLoading(load.isNew);
     try {
       const [itemsRes, approversRes] = await Promise.all([
         axios.post(API_ENDPOINTS.LEAVE_ITEMS, { user_id: user.user_id }),
         axios.get(`${API_ENDPOINTS.APPROVERS}?user_id=${user.user_id}`).catch(() => null),
       ]);
 
+      if (!load.latest()) return;
       if (itemsRes.data?.success) {
         setLeaveBalances(itemsRes.data.data?.leave_types || []);
+        load.loaded();
       }
 
       let authList = [];
@@ -620,7 +635,7 @@ const LeaveScreen = ({ navigation, route }) => {
         return appList[0] || null;
       });
     } catch (e) { console.log('leave_items error', e.message); }
-    finally { setLoading(false); }
+    finally { if (load.latest()) setLoading(false); }
   };
 
   const handleCancelLeave = (item) => {
@@ -645,7 +660,7 @@ const LeaveScreen = ({ navigation, route }) => {
             if (res.data?.success === 1 || res.data?.success === true) {
               if (reviewer) showResultAlert('success', 'Request Sent', `Your cancellation request has been sent to ${reviewer.name} for review.`);
               else showResultAlert('success', 'Cancelled', 'Your leave has been cancelled successfully.');
-              fetchHistory(histFilter);
+              await fetchHistory(histFilter); // the button stays busy until the list has the new status
             } else {
               showResultAlert('error', 'Failed', res.data?.message || 'Could not cancel leave.');
             }
@@ -660,13 +675,18 @@ const LeaveScreen = ({ navigation, route }) => {
   };
 
   const fetchHistory = async (filter) => {
-    setHistLoading(true);
+    const load = keptHistory.start(filter);
+    setHistLoading(load.isNew);
     try {
       const url = `${API_ENDPOINTS.LEAVE_HISTORY}?user_id=${user.user_id}${filter !== 'all' ? `&filter=${filter}` : ''}`;
       const res = await axios.post(url, { user_id: user.user_id, filter: filter !== 'all' ? filter : undefined });
-      if (res.data?.success) setHistLeaves(res.data.data || []);
-    } catch (e) { console.log('leave_history error', e.message); }
-    finally { setHistLoading(false); }
+      if (!load.latest()) return;
+      if (res.data?.success) { setHistLeaves(res.data.data || []); load.loaded(); }
+      else if (load.isNew) { setHistLeaves([]); load.failed(); }
+    } catch (e) {
+      console.log('leave_history error', e.message);
+      if (load.latest() && load.isNew) { setHistLeaves([]); load.failed(); }
+    } finally { if (load.latest()) setHistLoading(false); }
   };
 
   useFocusEffect(
@@ -1018,14 +1038,15 @@ const LeaveScreen = ({ navigation, route }) => {
         <View style={s.inputBox}>
           <Text style={[s.label, { color: theme.textMuted }]}>Reason *</Text>
           <TextInput
-            style={[s.inputRow, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, color: theme.text, height: 90, textAlignVertical: 'top', paddingTop: 12 }]}
+            style={[s.inputRow, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, color: theme.text, height: 'auto', minHeight: 90, textAlignVertical: 'top', paddingTop: 12, paddingBottom: 12 }]}
             value={reason}
             onChangeText={setReason}
             multiline
             placeholder="Enter reason..."
             placeholderTextColor={theme.textMuted}
-            maxLength={50}
+            maxLength={REASON_MAX}
           />
+          <Text style={[s.reasonCount, { color: theme.textMuted }]}>{reason.length}/{REASON_MAX}</Text>
         </View>
 
         {/* File attachment */}
@@ -1186,6 +1207,7 @@ const LeaveScreen = ({ navigation, route }) => {
                 onCancel={handleCancelLeave}
                 cancelling={cancellingId === (item.leave_id)}
                 userId={user.user_id}
+                onFileError={() => showAlert('error', 'Error', 'Could not open attachment.')}
               />
             ))}
           </ScrollView>
@@ -1255,6 +1277,7 @@ const s = StyleSheet.create({
     backgroundColor: '#FFF', borderWidth: 1, borderColor: '#E5E7EB',
     borderRadius: moderateScale(12), paddingHorizontal: moderateScale(14), height: moderateScale(48), color: '#000'
   },
+  reasonCount: { fontSize: moderateScale(11), fontWeight: '600', textAlign: 'right', marginTop: 4, marginRight: 2 },
   inputVal: { fontSize: moderateScale(14), fontWeight: '600', color: COLORS.text, flex: 1 },
   dateText: { fontSize: moderateScale(14), fontWeight: '600', color: COLORS.text, flex: 1 },
 

@@ -24,6 +24,7 @@ import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScrollView from '../components/KeyboardAwareScrollView'; // scrolls the focused field above the keyboard
 import KeyboardDoneBar, { doneBarId, useKeyboardVisible, useFooterPadding } from '../components/KeyboardDoneBar';
 import { useTheme } from '../components/ThemeContext';
+import { useKeptList } from '../services/KeptList';
 import { API_ENDPOINTS, IMAGE_ROOT, REVAMP_ORIGIN } from '../constants/Config';
 import { ExpenseAttachmentApi, isWebsiteUpload, attachmentCacheName } from '../services/RevampApi';
 import NotificationManager from '../services/NotificationManager';
@@ -237,6 +238,7 @@ const ExpenseScreen = ({ navigation, route }) => {
   const [showSourceSheet, setShowSourceSheet] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const kept = useKeptList(); // the expenses on screen stay while they load again (edited by Bindhu 21-12-2026)
   const [alertCfg, setAlertCfg] = useState(null);
 
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
@@ -309,7 +311,8 @@ const ExpenseScreen = ({ navigation, route }) => {
   });
 
   const fetchExpenses = async () => {
-    setLoading(true);
+    const load = kept.start('all');
+    setLoading(load.isNew);
     try {
       const [expRes, typeRes, approverRes] = await Promise.all([
         axios.post(API_ENDPOINTS.GET_SUBMITTED_EXPENSES, { user_id: user.user_id }).catch(() => null),
@@ -321,10 +324,13 @@ const ExpenseScreen = ({ navigation, route }) => {
           .catch(() => null),
       ]);
 
+      if (!load.latest()) return;
       if (expRes?.data?.success && Array.isArray(expRes?.data?.data)) {
         setExpenses(expRes.data.data.filter(Boolean));
-      } else {
+        load.loaded();
+      } else if (expRes || load.isNew) { // no answer at all: the list on screen stays
         setExpenses([]);
+        load.failed();
       }
 
       if (typeRes?.data?.success && Array.isArray(typeRes?.data?.data)) {
@@ -353,7 +359,7 @@ const ExpenseScreen = ({ navigation, route }) => {
     } catch (e) {
       console.log('Error fetching expenses:', e);
     } finally {
-      setLoading(false);
+      if (load.latest()) setLoading(false);
     }
   };
 
@@ -473,6 +479,7 @@ const ExpenseScreen = ({ navigation, route }) => {
             if (res.data?.success === 1 || res.data?.success === true) {
               setDetailModal(null);
               showAlert('success', 'Removed', 'Expense removed successfully.');
+              setExpenses((prev) => prev.filter((x) => String(x.emp_expenses_pkey) !== String(expenseId)));
               fetchExpenses();
             } else {
               showAlert('error', 'Failed', res.data?.message || 'Could not remove expense.');
@@ -549,10 +556,12 @@ const ExpenseScreen = ({ navigation, route }) => {
     return item.expense_status;
   };
 
-  const ExpenseCard = ({ item }) => {
+  // A function, not a component: a component made inside the page is a new one at every change of the page, so every
+  // card was taken away and drawn again (the cards blinked) — edited by Bindhu 21-12-2026
+  const expenseCard = (item, key) => {
     const sc = statusColor(resolvedStatus(item));
     return (
-      <TouchableOpacity onPress={() => setDetailModal(item)} activeOpacity={0.8} style={[c.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+      <TouchableOpacity key={key} onPress={() => setDetailModal(item)} activeOpacity={0.8} style={[c.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
         <View style={[c.sideBar, { backgroundColor: tintBg(sc.text, theme, sc.side) }]}>
           <Text onTint style={[c.sideText, { color: sc.text }]}>{(resolvedStatus(item) || 'Applied').toUpperCase()}</Text>
         </View>
@@ -590,7 +599,7 @@ const ExpenseScreen = ({ navigation, route }) => {
                   <Text style={{ color: theme.textMuted, fontWeight: '600' }}>No expenses submitted yet</Text>
                 </View>
               ) : (
-                expenses.map((exp, idx) => <ExpenseCard key={exp.emp_expenses_pkey || String(idx)} item={exp} />)
+                expenses.map((exp, idx) => expenseCard(exp, exp.emp_expenses_pkey || String(idx)))
               )}
             </ScrollView>
           )}

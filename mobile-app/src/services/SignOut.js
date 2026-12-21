@@ -26,8 +26,11 @@ const rootOf = (navigation) => {
   return root;
 };
 
-/** Signs out and opens the sign-in page. A call while one is running joins it (nothing runs twice). */
-export const signOutApp = (navigation, userId) => {
+/**
+ * Signs out and opens the sign-in page. A call while one is running joins it (nothing runs twice).
+ * notice: why, said on the sign-in page (a forced sign-out: the device was reset / taken over) — 21-12-2026
+ */
+export const signOutApp = (navigation, userId, notice) => {
   if (running) return running;
   publish(true);
   running = (async () => {
@@ -38,7 +41,7 @@ export const signOutApp = (navigation, userId) => {
     try { await resetPhotos(); } catch (_) {}
     forgetLatestDetails();
     try {
-      rootOf(navigation)?.reset?.({ index: 0, routes: [{ name: 'Login' }] });
+      rootOf(navigation)?.reset?.({ index: 0, routes: [{ name: 'Login', params: notice ? { notice } : undefined }] });
     } catch (e) {
       console.log('[SignOut] open Login failed:', e?.message);
     }
