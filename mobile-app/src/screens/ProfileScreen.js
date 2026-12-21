@@ -204,7 +204,7 @@ const ProfileScreen = ({ navigation, route }) => {
   // edited by Bindhu 19-12-2026: the copy saved on the phone, shown at once (services/photoSource.js useProfilePhoto)
   const mainPhoto = useProfilePhoto(user?.profile_pic);
   const [remindersOn, setRemindersOn] = useState(true);
-  useEffect(() => { isRemindersEnabled().then(setRemindersOn); }, []);
+  useEffect(() => { isRemindersEnabled(user?.user_id).then(setRemindersOn); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleReminders = (value) => {
     setRemindersOn(value);
     setRemindersEnabled(value, user?.user_id);

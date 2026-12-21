@@ -23,13 +23,25 @@ import { rizoNewFor } from './CompanyFeatures';
 // (other companies, no push token, server not set up) — as before.
 // edited by Bindhu 15-12-2026: the short-hours alert goes to the server too — sent only if no punch came after the
 // ones the phone worked its minutes out from (see the end of refreshShiftReminders).
+//
+// edited by Bindhu 21-12-2026 (user: everybody must get them, and none after the punch out):
+//   - one re-plan at a time (refreshShiftReminders): two at once could leave the older one's reminders on the phone;
+//   - the shift list not known (server not answering, nothing saved): the reminders already planned stay. It used to
+//     count as "no shifts" and wiped them;
+//   - the server's plan is trusted as long as it lasts while the phone is online (it was 24 hours), so the phone adds
+//     no copy of its own that a biometric punch can't cancel. Offline for more than a day: its own copies, as before;
+//   - reminders due in the last 2 minutes go with the plan: opening the app just then used to drop them;
+//   - the Punch reminders switch is each employee's own, not the phone's (a shared phone).
 
+// The switch used to be one for the phone (this key alone); now one per employee (`${key}_${ID}`)
 export const REMINDERS_ENABLED_KEY = 'punch_reminders_enabled';
+const ENABLED_KEY = (userId) => `${REMINDERS_ENABLED_KEY}_${String(userId).trim().toUpperCase()}`;
 const SCHEDULE_CACHE_KEY = (userId) => `shift_schedule_${userId}`;
 const SHORT_STATE_KEY = (userId) => `shift_short_state_${userId}`;
-// When the server last took this user's plan and said it sends the reminders (ms). A plan that can't be sent
-// (offline, server busy) leaves the server's last one in place: trusted for SERVER_PLAN_TRUST_MS, so the phone
-// doesn't add its own copies next to the server's pushes.
+// { at, until }: when the server last took this user's plan, and its last reminder's time (ms). A plan that can't be
+// sent (offline, server busy) leaves the server's last one in place, so the phone doesn't add its own copies next to
+// the server's pushes: trusted until its end, or for SERVER_PLAN_TRUST_MS while the phone is offline (the server's
+// pushes can't reach it then).
 const SERVER_PLAN_KEY = (userId) => `shift_server_plan_${userId}`;
 const SERVER_PLAN_TRUST_MS = 24 * 60 * 60 * 1000;
 // edited by Bindhu 28-11-2026: was 3 hours — a shift exception / leave / roster change made after the last fetch kept
@@ -37,6 +49,8 @@ const SERVER_PLAN_TRUST_MS = 24 * 60 * 60 * 1000;
 const SCHEDULE_MAX_AGE_MS = 15 * 60 * 1000;
 // end
 const REMINDER_OFFSET_MS = 10 * 60 * 1000;
+// The server's job runs every minute: a reminder due up to this long ago may still be waiting there
+const JUST_DUE_MS = 2 * 60 * 1000;
 // Punches this far before shift start / after shift end still belong to that shift
 const WINDOW_PAD_MS = 4 * 60 * 60 * 1000;
 // A check-out before shift end may be a break — the short-hours alert waits until after the shift
@@ -58,8 +72,17 @@ const fmtMins = (mins) => {
   return m ? `${h}h ${m}m` : `${h}h`;
 };
 
-export const isRemindersEnabled = async () => {
-  try { return (await AsyncStorage.getItem(REMINDERS_ENABLED_KEY)) !== 'false'; } catch (_) { return true; }
+export const isRemindersEnabled = async (userId) => {
+  try {
+    const old = await AsyncStorage.getItem(REMINDERS_ENABLED_KEY);
+    if (!userId) return old !== 'false';
+    if (old !== null) {
+      // The phone's old switch becomes the switch of whoever is signed in now
+      await AsyncStorage.setItem(ENABLED_KEY(userId), old);
+      await AsyncStorage.removeItem(REMINDERS_ENABLED_KEY);
+    }
+    return (await AsyncStorage.getItem(ENABLED_KEY(userId))) !== 'false';
+  } catch (_) { return true; }
 };
 
 // This phone's Expo push token, asked once per app run (it doesn't change while the app runs)
@@ -74,32 +97,50 @@ const phonePushToken = () => {
   return phoneTokenJob;
 };
 
+// The server still has a plan of this user from before (see SERVER_PLAN_KEY)
+const hasServerPlan = async (userId) => {
+  try {
+    const saved = JSON.parse(await AsyncStorage.getItem(SERVER_PLAN_KEY(userId)) || 'null');
+    // A plain number: saved by an app before 21-12-2026
+    const plan = typeof saved === 'number' ? { at: saved, until: 0 } : saved;
+    if (!plan?.at) return false;
+    if (Date.now() - plan.at < SERVER_PLAN_TRUST_MS) return true;
+    const net = await Network.getNetworkStateAsync().catch(() => null);
+    return !!net?.isConnected && Date.now() < plan.until;
+  } catch (_) { return false; }
+};
+
 /**
  * Sends the punch-reminder plan ([{ date, kind, at, title, body }]; [] = none) to rizo-revamp, which replaces the
- * user's earlier one. true = the server sends these reminders to this phone, so the phone schedules none itself.
+ * user's earlier one. 'taken' = the server sends these reminders to this phone; 'earlier' = this plan didn't reach it,
+ * but it still has the last one; false = it doesn't send them, so the phone schedules them itself.
  */
 const sendServerPlan = async (userId, plan) => {
   try {
     if (!(await rizoNewFor(userId))) return false;
     const pushToken = await phonePushToken();
-    if (!pushToken) return false;
+    if (!pushToken) return (await hasServerPlan(userId)) ? 'earlier' : false;
     const res = await ShiftRemindersApi.save({
       push_token: pushToken,
       platform: Platform.OS,
+      has_just_due: true,
       reminders: plan.map((p) => ({ shift_date: p.date, kind: p.kind, fire_at: new Date(p.at).toISOString(), title: p.title, body: p.body })),
     });
     const ready = !!res?.ready;
-    if (ready) await AsyncStorage.setItem(SERVER_PLAN_KEY(userId), String(Date.now())).catch(() => {});
+    const until = plan.reduce((last, p) => Math.max(last, p.at), 0);
+    if (ready) await AsyncStorage.setItem(SERVER_PLAN_KEY(userId), JSON.stringify({ at: Date.now(), until })).catch(() => {});
     else await AsyncStorage.removeItem(SERVER_PLAN_KEY(userId)).catch(() => {});
-    return ready;
+    return ready ? 'taken' : false;
   } catch (_) {
-    const at = Number(await AsyncStorage.getItem(SERVER_PLAN_KEY(userId)).catch(() => null)) || 0;
-    return Date.now() - at < SERVER_PLAN_TRUST_MS;
+    return (await hasServerPlan(userId)) ? 'earlier' : false;
   }
 };
 
 export const setRemindersEnabled = async (enabled, userId) => {
-  try { await AsyncStorage.setItem(REMINDERS_ENABLED_KEY, enabled ? 'true' : 'false'); } catch (_) {}
+  try {
+    await AsyncStorage.setItem(userId ? ENABLED_KEY(userId) : REMINDERS_ENABLED_KEY, enabled ? 'true' : 'false');
+    if (userId) await AsyncStorage.removeItem(REMINDERS_ENABLED_KEY);
+  } catch (_) {}
   if (enabled) await refreshShiftReminders(userId, { forceFetch: true });
   else {
     await clearShiftReminders();
@@ -138,7 +179,9 @@ const loadSchedule = async (userId, forceFetch) => {
       return days;
     }
   }
-  return cached?.days || [];
+  // null = not known: nothing saved, or the saved list is used up (offline for two weeks)
+  const last = cached?.days?.[cached.days.length - 1];
+  return last && last.date >= isoDay(new Date()) ? cached.days : null;
 };
 
 // Start/end Date of the whole shift of a schedule row (an exception day's own times included)
@@ -241,21 +284,56 @@ export const getCachedShiftSchedule = async (userId) => {
   }
 };
 
-export const clearShiftReminders = async () => {
+// Goes up when the reminders are cleared (signed out, switched off): a re-plan asked for before that stops
+let clearedCount = 0;
+
+const cancelAll = async () => {
   await cancelByPrefix(REMINDER_PREFIX);
   await cancelByPrefix(SHORT_PREFIX);
+};
+
+/** signedOutId: signing out — this phone gets no server reminders for that employee any more */
+export const clearShiftReminders = async (signedOutId) => {
+  clearedCount += 1;
+  if (signedOutId) await AsyncStorage.removeItem(SERVER_PLAN_KEY(signedOutId)).catch(() => {});
+  await cancelAll();
 };
 
 /**
  * Re-plans every shift notification from the schedule + every punch (this phone's, and the server's: biometric,
  * web). Call on app open, after every punch, when the switch is turned on, and from the background task.
  */
-export const refreshShiftReminders = async (userId, { forceFetch = false } = {}) => {
-  if (!userId) return;
+export const refreshShiftReminders = (userId, { forceFetch = false } = {}) => {
+  if (!userId) return Promise.resolve();
+  // One at a time. Asked again while one runs (a punch during it): once more right after it, however many asked
+  if (running) {
+    if (waiting) {
+      waiting.userId = userId;
+      waiting.forceFetch = waiting.forceFetch || forceFetch;
+      waiting.cleared = clearedCount;
+    } else {
+      waiting = { userId, forceFetch, cleared: clearedCount };
+      waiting.done = running.then(() => {
+        const next = waiting;
+        waiting = null;
+        if (next.cleared !== clearedCount) return undefined; // signed out / switched off since
+        return refreshShiftReminders(next.userId, { forceFetch: next.forceFetch });
+      });
+    }
+    return waiting.done;
+  }
+  running = replan(userId, forceFetch, clearedCount).then(() => { running = null; });
+  return running;
+};
+let running = null;
+let waiting = null;
+
+const replan = async (userId, forceFetch, clearedBefore) => {
   try {
-    if (!(await isRemindersEnabled())) { await clearShiftReminders(); await sendServerPlan(userId, []); return; }
+    if (!(await isRemindersEnabled(userId))) { await cancelAll(); await sendServerPlan(userId, []); return; }
 
     const days = await loadSchedule(userId, forceFetch);
+    if (!days) return; // the shifts are not known: what is planned stays
     const now = Date.now();
     const windows = days
       .filter((row) => REMIND_DAY_TYPES.has(row.day_type))
@@ -277,6 +355,7 @@ export const refreshShiftReminders = async (userId, { forceFetch = false } = {})
     try { shortState = JSON.parse(await AsyncStorage.getItem(SHORT_STATE_KEY(userId)) || '{}'); } catch (_) {}
     const nextShortState = {};
 
+    if (clearedCount !== clearedBefore) return; // signed out / switched off meanwhile
     await cancelByPrefix(REMINDER_PREFIX);
 
     // edited by Bindhu 28-11-2026: a short-hours alert still waiting for a date that is no longer a working day (a shift
@@ -306,7 +385,7 @@ export const refreshShiftReminders = async (userId, { forceFetch = false } = {})
       const startLabel = fmtTime(w.start);
       const endLabel = fmtTime(w.end);
       const add = (kind, at, title, body, onPhone) => {
-        if (at > now) plan.push({ date: row.date, kind, at, title, body, onPhone });
+        if (at > now - JUST_DUE_MS) plan.push({ date: row.date, kind, at, title, body, onPhone });
       };
 
       if (!checkedIn) {
@@ -358,10 +437,16 @@ export const refreshShiftReminders = async (userId, { forceFetch = false } = {})
     // end
 
     // The server sends them (Rizo-new companies); otherwise the phone schedules the ones it knows apply, as before
+    if (clearedCount !== clearedBefore) return;
     const serverSends = await sendServerPlan(userId, plan);
+    if (clearedCount !== clearedBefore) {
+      // Switched off while the plan was on its way: the server's copy goes again
+      if (!(await isRemindersEnabled(userId))) await sendServerPlan(userId, []);
+      return;
+    }
     if (!serverSends) {
       for (const p of plan) {
-        if (p.onPhone) await schedule(`${REMINDER_PREFIX}${p.date}-${p.kind}`, p.title, p.body, new Date(p.at), { type: 'SHIFT_REMINDER' });
+        if (p.onPhone && p.at > Date.now()) await schedule(`${REMINDER_PREFIX}${p.date}-${p.kind}`, p.title, p.body, new Date(p.at), { type: 'SHIFT_REMINDER' });
       }
     }
 
@@ -381,7 +466,10 @@ export const refreshShiftReminders = async (userId, { forceFetch = false } = {})
       nextShortState[s.date] = { worked: s.worked, fireAt };
     };
     for (const s of shortDays) {
-      if (serverSends && laterShorts.includes(s)) {
+      // edited by Bindhu 21-12-2026: only one the server really has (this plan reached it, or it took the same one before)
+      const prev = shortState[s.date];
+      const serverHasIt = serverSends === 'taken' || (serverSends === 'earlier' && !!prev?.server && prev.worked === s.worked);
+      if (serverHasIt && laterShorts.includes(s)) {
         // The server sends it: a copy this phone scheduled earlier goes
         await Notifications.cancelScheduledNotificationAsync(`${SHORT_PREFIX}${s.date}`).catch(() => {});
         nextShortState[s.date] = { worked: s.worked, fireAt: s.fireAt, server: true };

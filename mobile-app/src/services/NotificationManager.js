@@ -52,6 +52,13 @@ class NotificationManager {
       });
     }
 
+    // edited by Bindhu 21-12-2026: before the permission question — with notifications refused the app stopped here, and
+    // neither the background check nor the wake-up pushes (a biometric punch, a device reset) worked. Notifications
+    // turned on later in the phone's Settings then work at once.
+    await NotificationManager.registerBackgroundFetch();
+    await Notifications.registerTaskAsync(BG_PUSH_TASK_NAME).catch((e) =>
+      console.log('[NotificationManager] Silent push task not registered:', e?.message));
+
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
     let finalStatus = existingStatus;
     if (existingStatus !== 'granted') {
@@ -59,13 +66,24 @@ class NotificationManager {
       finalStatus = status;
     }
     if (finalStatus !== 'granted') {
-      console.log('Failed to get push token for push notification!');
-      return;
+      console.log('[NotificationManager] Notifications are not allowed on this phone'); // Home says so (NotificationsOffBar)
     }
+  }
 
-    await NotificationManager.registerBackgroundFetch();
-    await Notifications.registerTaskAsync(BG_PUSH_TASK_NAME).catch((e) =>
-      console.log('[NotificationManager] Silent push task not registered:', e?.message));
+  // edited by Bindhu 21-12-2026: punches still waiting on this phone (made offline) go to the server from the background
+  // check too, not only when the app is opened — the server's "Not checked out yet" looks at the punches it has.
+  // Only when each one already has its location: with the app closed the phone gives none, and it would go without.
+  static async sendWaitingPunches() {
+    try {
+      const { initDB } = require('./LocalDB');
+      const db = await initDB();
+      const rows = await db.getAllAsync("SELECT latitude, longitude FROM attendance WHERE sync_status = 'PENDING'");
+      const located = (r) => Math.abs(parseFloat(r.latitude) || 0) >= 0.0001 || Math.abs(parseFloat(r.longitude) || 0) >= 0.0001;
+      if (!rows.length || !rows.every(located)) return;
+      await require('./SyncService').default.syncAll(); // loaded here: SyncService imports this file
+    } catch (e) {
+      console.log('[NotificationManager] waiting punches not sent:', e?.message);
+    }
   }
 
   // A biometric / web punch was recorded (PUNCH_SYNC push): re-plan the shift reminders from every punch, so a
@@ -236,7 +254,7 @@ class NotificationManager {
   // Best-effort — never blocks logout.
   static async unregisterToken(userId) {
     // Shift reminders and the rizo-revamp sign-in are per-user — never leave them for the next login
-    await clearShiftReminders().catch(() => {});
+    await clearShiftReminders(userId).catch(() => {});
     // edited by Bindhu 28-11-2026: this person's notifications leave the phone's notification bar too — the next person
     // to sign in would otherwise get them copied into their own list (recordPresentedPushes) and see their count on the
     // app icon. Their list in the app stays for when they sign in again. Next sign-in: the approvals reminder again.
@@ -463,6 +481,8 @@ TaskManager.defineTask(BG_TASK_NAME, async () => {
     const user = await getLoggedUser();
     if (!user) return BackgroundFetch.BackgroundFetchResult.NoData;
     await NotificationManager.recordPresentedPushes();
+    // First, before the slower checks: the reminders below and on the server count these punches
+    await NotificationManager.sendWaitingPunches();
     await NotificationManager.checkLeavesDiff(user);
     await NotificationManager.checkRegDiff(user);
     await NotificationManager.checkExpenseDiff(user);

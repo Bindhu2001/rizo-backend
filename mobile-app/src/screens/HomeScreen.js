@@ -25,6 +25,7 @@ import ShiftConfirmModal from '../components/ShiftConfirmModal';
 import { recordAudit } from '../services/AuditTrail';
 import CalendarWidget from '../components/CalendarWidget';
 import TeamTile from '../components/TeamTile';
+import NotificationsOffBar from '../components/NotificationsOffBar';
 import LocationDisclosureModal from '../components/LocationDisclosureModal';
 import SelfieCameraModal from '../components/SelfieCameraModal';
 import { keepSelfiePhoto, queuePunchSelfie, SELFIE_PUNCH_TYPE, selfieNeededFor, cachedSelfieRequired } from '../services/PunchSelfie';
@@ -1139,6 +1140,9 @@ const HomeScreen = ({ navigation, route }) => {
             </TouchableOpacity>
           </View>
         </View>
+
+        {/* Notifications refused on this phone: said here, with Turn on (edited by Bindhu 21-12-2026) */}
+        <NotificationsOffBar />
 
         {/* SWIPE / PUNCH AREA */}
         <View style={styles.swipeBoxContainer}>
