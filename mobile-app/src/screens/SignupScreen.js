@@ -428,7 +428,13 @@ const SignupScreen = ({ navigation }) => {
     const err = extraErrors[key];
     const errorLine = err ? <Text style={[st.vText, { color: '#DC2626', marginTop: -6, marginBottom: 10 }]}>{err}</Text> : null;
     if (f.field_type === 'checkbox') {
-      return <CheckRow key={key} label={f.field_label} value={v === 'Y'} onToggle={() => setExtraValue(f, v === 'Y' ? '' : 'Y')} />;
+      // edited by Bindhu 22-12-2026: the same gap below as the field boxes (st.inputWrap) — the next field's label sat on
+      // the tick box's line (user 2026-12-22)
+      return (
+        <View key={key} style={{ marginBottom: moderateScale(20) }}>
+          <CheckRow label={f.field_label} value={v === 'Y'} onToggle={() => setExtraValue(f, v === 'Y' ? '' : 'Y')} />
+        </View>
+      );
     }
     if (f.field_type === 'dropdown' || f.field_type === 'date') {
       return (

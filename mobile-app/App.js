@@ -108,6 +108,11 @@ const ignoreQuickSecondBack = (original) => ({
 // Main's params made the tab library drop the leaving page at once (tested 16-12). The duration is read when a switch
 // starts (the library copies the config then).
 const TAB_SLIDE_MS = 320;
+
+// edited by Bindhu 22-12-2026: the first page after the splash (Home, or Login) fades in, already in the middle — it slid
+// in from the right like every other page, and offline / on a slow phone the slide was slow enough to see the page
+// stop at the side (user 2026-12-22). Every other page still slides from the right.
+const afterSplash = ({ route }) => (route.params?.fromSplash ? { animation: 'fade', animationDuration: 200 } : {});
 const tabSlideOptions = (width, sliding) => ({
   transitionSpec: {
     animation: 'timing',
@@ -432,10 +437,10 @@ function AppContent() {
         >
           <Stack.Screen name="Splash" component={SplashScreen} />
           <Stack.Screen name="Welcome" component={WelcomeScreen} />
-          <Stack.Screen name="Login" component={LoginScreen} />
+          <Stack.Screen name="Login" component={LoginScreen} options={afterSplash} />
           <Stack.Screen name="Signup" component={SignupScreen} />
           <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
-          <Stack.Screen name="Main" component={TabNavigator} />
+          <Stack.Screen name="Main" component={TabNavigator} options={afterSplash} />
           <Stack.Screen name="Attendance" component={AttendanceScreen} />
           <Stack.Screen name="Leave" component={LeaveScreen} />
           <Stack.Screen name="Expense" component={ExpenseScreen} />

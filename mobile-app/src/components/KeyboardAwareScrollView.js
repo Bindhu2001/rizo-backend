@@ -12,6 +12,11 @@ import { Keyboard, Platform, ScrollView, TextInput, findNodeHandle } from 'react
 // to another field while the keyboard stays open (no keyboard event then, so it is looked for every 250 ms while
 // the keyboard is up), (3) when the visible height changes or a multiline field grows while typing.
 // Used under the name ScrollView — the screens import it in place of react-native's.
+//
+// edited by Bindhu 22-12-2026: once the person scrolls by hand, it stops scrolling by itself until another field is
+// tapped or the keyboard opens again. The first time a page opened (its lists still loading, the keyboard slower to
+// settle) its own scrolls kept coming for a second or more and pulled the page back: "the scroll is not working the
+// first time" on Login and Leave, Android and iPhone (user 2026-12-22).
 
 const MARGIN = 24; // space kept between the field and the keyboard / the top of the view
 
@@ -31,7 +36,7 @@ export const scrollTargetFor = ({ top, bottom, scrollY, viewportH, margin = MARG
   return target === null || Math.abs(target - scrollY) < 1 ? null : target;
 };
 
-const KeyboardAwareScrollView = forwardRef(({ onScroll, onLayout, onContentSizeChange, scrollEventThrottle, ...rest }, fwdRef) => {
+const KeyboardAwareScrollView = forwardRef(({ onScroll, onLayout, onContentSizeChange, onScrollBeginDrag, scrollEventThrottle, ...rest }, fwdRef) => {
   const ref = useRef(null);
   const scrollY = useRef(0);
   const viewportH = useRef(0);
@@ -39,11 +44,14 @@ const KeyboardAwareScrollView = forwardRef(({ onScroll, onLayout, onContentSizeC
   const lastFocused = useRef(null);
   const showTimers = useRef([]);
   const growTimer = useRef(null);
+  // Scrolled by hand since the keyboard opened / the last field was tapped: leave the page where it is
+  const byHand = useRef(false);
 
   // Callers that keep a ref (scrollTo, scrollToEnd...) get the real ScrollView
   useImperativeHandle(fwdRef, () => ref.current, []);
 
   const reveal = useCallback(() => {
+    if (byHand.current) return;
     const sv = ref.current;
     const input = TextInput.State?.currentlyFocusedInput?.();
     const inner = sv?.getInnerViewRef?.();
@@ -73,6 +81,7 @@ const KeyboardAwareScrollView = forwardRef(({ onScroll, onLayout, onContentSizeC
     const ios = Platform.OS === 'ios';
     const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (e) => {
       keyboardUp.current = true;
+      byHand.current = false;
       lastFocused.current = TextInput.State?.currentlyFocusedInput?.() || null;
       const settle = (e?.duration || 250);
       // iPhone: after the avoiding padding has finished animating. Android: after AndroidSafeView's own measuring (<= 700 ms).
@@ -89,6 +98,7 @@ const KeyboardAwareScrollView = forwardRef(({ onScroll, onLayout, onContentSizeC
       const current = TextInput.State?.currentlyFocusedInput?.() || null;
       if (current && current !== lastFocused.current) {
         lastFocused.current = current;
+        byHand.current = false;
         revealLater([120, 450]);
       }
     }, 250);
@@ -103,6 +113,12 @@ const KeyboardAwareScrollView = forwardRef(({ onScroll, onLayout, onContentSizeC
       ref={ref}
       {...rest}
       scrollEventThrottle={scrollEventThrottle || 16}
+      onScrollBeginDrag={(e) => {
+        byHand.current = true;
+        clearShowTimers();
+        clearTimeout(growTimer.current);
+        if (onScrollBeginDrag) onScrollBeginDrag(e);
+      }}
       onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y; if (onScroll) onScroll(e); }}
       onLayout={(e) => {
         const h = e.nativeEvent.layout.height;

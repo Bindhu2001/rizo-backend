@@ -105,12 +105,13 @@ const SplashScreen = ({ navigation }) => {
               setAlertCfg({ type: 'error', title: '', message: OFFLINE_SIGN_IN });
               return;
             }
-            navigation.replace('Main', { user });
+            // fromSplash: fades in, already in the middle, no slide from the right (App.js, edited by Bindhu 22-12-2026)
+            navigation.replace('Main', { user, fromSplash: true });
           } else {
-            navigation.replace('Login');
+            navigation.replace('Login', { fromSplash: true });
           }
         } catch (e) {
-          navigation.replace('Login');
+          navigation.replace('Login', { fromSplash: true });
         }
       }, 600);
     });
@@ -274,7 +275,7 @@ const SplashScreen = ({ navigation }) => {
           setAlertCfg(null);
           const userId = offlineSignOutFor.current;
           offlineSignOutFor.current = null;
-          if (userId) signOutApp(navigation, userId); // the app's one sign-out; opens the sign-in page
+          if (userId) signOutApp(navigation, userId, undefined, true); // the app's one sign-out; the sign-in page fades in
         }}
       />
     </SafeAreaView>

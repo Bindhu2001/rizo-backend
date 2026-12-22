@@ -1046,7 +1046,7 @@ const LeaveScreen = ({ navigation, route }) => {
             placeholderTextColor={theme.textMuted}
             maxLength={REASON_MAX}
           />
-          <Text style={[s.reasonCount, { color: theme.textMuted }]}>{reason.length}/{REASON_MAX}</Text>
+          {/* edited by Bindhu 22-12-2026: no "0/200" counter — the box just takes up to 200 characters (user 2026-12-22) */}
         </View>
 
         {/* File attachment */}
@@ -1277,7 +1277,6 @@ const s = StyleSheet.create({
     backgroundColor: '#FFF', borderWidth: 1, borderColor: '#E5E7EB',
     borderRadius: moderateScale(12), paddingHorizontal: moderateScale(14), height: moderateScale(48), color: '#000'
   },
-  reasonCount: { fontSize: moderateScale(11), fontWeight: '600', textAlign: 'right', marginTop: 4, marginRight: 2 },
   inputVal: { fontSize: moderateScale(14), fontWeight: '600', color: COLORS.text, flex: 1 },
   dateText: { fontSize: moderateScale(14), fontWeight: '600', color: COLORS.text, flex: 1 },
 

@@ -29,8 +29,9 @@ const rootOf = (navigation) => {
 /**
  * Signs out and opens the sign-in page. A call while one is running joins it (nothing runs twice).
  * notice: why, said on the sign-in page (a forced sign-out: the device was reset / taken over) — 21-12-2026
+ * fromSplash: the splash's offline message — the sign-in page fades in, no slide (App.js afterSplash) — 22-12-2026
  */
-export const signOutApp = (navigation, userId, notice) => {
+export const signOutApp = (navigation, userId, notice, fromSplash = false) => {
   if (running) return running;
   publish(true);
   running = (async () => {
@@ -41,7 +42,8 @@ export const signOutApp = (navigation, userId, notice) => {
     try { await resetPhotos(); } catch (_) {}
     forgetLatestDetails();
     try {
-      rootOf(navigation)?.reset?.({ index: 0, routes: [{ name: 'Login', params: notice ? { notice } : undefined }] });
+      const params = { ...(notice ? { notice } : {}), ...(fromSplash ? { fromSplash: true } : {}) };
+      rootOf(navigation)?.reset?.({ index: 0, routes: [{ name: 'Login', params: Object.keys(params).length ? params : undefined }] });
     } catch (e) {
       console.log('[SignOut] open Login failed:', e?.message);
     }
