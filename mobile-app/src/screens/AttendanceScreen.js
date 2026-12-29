@@ -16,7 +16,7 @@ import axios from 'axios';
 import { useFocusEffect } from '@react-navigation/native';
 import { initDB } from '../services/LocalDB';
 import { useKeptList } from '../services/KeptList';
-import { useWorkPeriod, calendarPeriod, monthOptions, currentPeriodMonth, outsidePeriod } from '../services/WorkPeriod';
+import { useWorkPeriod, calendarPeriod, monthOptions, currentPeriodMonth, monthAfterPeriod, refreshIfNewCycle, outsidePeriod } from '../services/WorkPeriod';
 import { API_ENDPOINTS } from '../constants/Config';
 import { format } from 'date-fns';
 
@@ -75,12 +75,13 @@ const AttendanceScreen = ({ navigation, route }) => {
 
   const showAlert = (type, title, message, buttons) => setAlertCfg({ type, title, message, buttons });
 
-  // Opens on the current cycle month once the period is known; a month no longer in the list moves to the newest
-  const periodSeen = useRef(false);
+  // Opens on the current cycle month once the period is known; moves on when a new
+  // cycle starts (an older month the employee chose stays); a month no longer in the list moves to the newest
+  const newestMonth = useRef(null);
   useEffect(() => {
     if (!period?.months?.length) return;
-    if (!periodSeen.current) { periodSeen.current = true; setCurrentMonthStr(currentPeriodMonth(period)); return; }
-    if (!period.months.some((m) => m.month === currentMonthStr)) setCurrentMonthStr(currentPeriodMonth(period));
+    setCurrentMonthStr(monthAfterPeriod(period, newestMonth.current, currentMonthStr));
+    newestMonth.current = currentPeriodMonth(period);
   }, [period]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -149,12 +150,14 @@ const AttendanceScreen = ({ navigation, route }) => {
 
   const onRefresh = async () => {
     setRefreshing(true);
+    refreshIfNewCycle(user);
     await fetchData(currentMonthStr);
     setRefreshing(false);
   };
 
   useFocusEffect(
     useCallback(() => {
+      refreshIfNewCycle(user);
       fetchData(currentMonthStr);
     }, [currentMonthStr])
   );

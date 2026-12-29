@@ -2,6 +2,7 @@ import axios from 'axios';
 import * as Network from 'expo-network';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_ENDPOINTS } from '../constants/Config';
+import { attendanceMonthOf } from './WorkPeriod';
 
 // A punch counts wherever it was made — biometric device, web or this phone. The server has all of them per shift
 // date (get_device_attendance, filtered on SHIFTDATE); this phone also has its own punches that may not have reached
@@ -87,9 +88,11 @@ export const fetchServerDay = (userId, shiftDate) => {
       const net = await Network.getNetworkStateAsync();
       if (!net.isConnected) return null;
 
+      // The attendance-cycle month holding the shift date (26 Dec is in January on a 26th-25th cycle)
+      const month = await attendanceMonthOf(userId, shiftDate);
       const [devRes, attRes] = await Promise.all([
         axios.post(API_ENDPOINTS.DEVICE_ATTENDANCE, { user_id: userId, date: shiftDate }, { timeout: 8000 }),
-        axios.post(API_ENDPOINTS.ATTENDANCE_PUNCHES, { user_id: userId, month: shiftDate.slice(0, 7) }, { timeout: 8000 }).catch(() => null),
+        axios.post(API_ENDPOINTS.ATTENDANCE_PUNCHES, { user_id: userId, month }, { timeout: 8000 }).catch(() => null),
       ]);
       if (devRes.data?.success !== 1) return null;
 

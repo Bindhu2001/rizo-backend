@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { API_ENDPOINTS } from '../constants/Config';
 import { WorkPeriodApi } from './RevampApi';
 import { rizoNewFor } from './CompanyFeatures';
 import { getLocalUser } from './LocalDB';
@@ -8,7 +11,10 @@ import { getLocalUser } from './LocalDB';
 // from the joining date to the last approved working date of an approved exit (none = no end), and months are the
 // company's attendance cycle (on a 26th-25th cycle "2026-12" is 26 Nov - 25 Dec), as on the website.
 //   New-server companies: rizo-revamp api/mobile/work-period (lib/workPeriod.ts), kept per user for offline use.
-//   Others (or before the first answer): calendar months back to the joining date in the saved profile, no end.
+//   Others: the cycle months from v1 newapp/app_features (cycles=1), back to the joining date in the saved profile, no
+//     end. No answer yet, or an API without them = calendar months.
+// A new cycle starting while the app is open: asked again when the app comes back to the front and when an attendance
+// screen is opened (refreshIfNewCycle); a filter still on the old current month moves on (monthAfterPeriod).
 // A day outside the period shows status NA (Attendance history, Regularisation Log).
 //
 // period = { userId, today, joiningDate, lastWorkingDate, months: [{ month: 'YYYY-MM', start, end }] (newest first) }
@@ -52,6 +58,29 @@ export const calendarPeriod = (userId, joiningDate) => {
   return { userId, today: todayStr(), joiningDate: join || null, lastWorkingDate: null, months };
 };
 
+/** The period from the company's cycle months [{ month, start, end }] (newest first): from the cycle holding today back
+ *  to the joining one. null when they can't be used. */
+const cyclePeriod = (userId, joiningDate, cycles) => {
+  const today = todayStr();
+  const join = isoDay(joiningDate);
+  const months = (Array.isArray(cycles) ? cycles : [])
+    .filter((c) => c && isoDay(c.start) && isoDay(c.end) && c.start <= today && (!join || c.end >= join))
+    .slice(0, MAX_MONTHS)
+    .map((c) => ({ month: String(c.month), start: isoDay(c.start), end: isoDay(c.end) }));
+  const period = { userId, today, joiningDate: join || null, lastWorkingDate: null, months };
+  return valid(period) ? period : null;
+};
+
+const savedJoiningDate = async (user) => {
+  try { return (await getLocalUser(user.user_id))?.joining_date || user.joining_date; } catch (_) { return user.joining_date; }
+};
+
+// Today is past the newest listed month, and the employee still works then
+const isOver = (p) => {
+  const end = p?.months?.[0]?.end;
+  return !!end && end < todayStr() && !(p.lastWorkingDate && p.lastWorkingDate <= end);
+};
+
 const valid = (p) => p && Array.isArray(p.months) && p.months.length > 0
   && p.months.every((m) => /^\d{4}-\d{2}$/.test(m.month) && isoDay(m.start) && isoDay(m.end));
 
@@ -63,13 +92,21 @@ export const loadWorkPeriod = async (user) => {
     let saved = null;
     try { saved = JSON.parse((await AsyncStorage.getItem(cacheKey(userId))) || 'null'); } catch (_) {}
     if (valid(saved)) publish(saved);
-    else {
-      let joining = user?.joining_date;
-      try { joining = (await getLocalUser(userId))?.joining_date || joining; } catch (_) {}
-      publish(calendarPeriod(userId, joining));
-    }
+    else publish(calendarPeriod(userId, await savedJoiningDate(user)));
   }
-  if (!(await rizoNewFor(userId))) return active;
+  if (!(await rizoNewFor(userId))) {
+    const joining = await savedJoiningDate(user);
+    let period = null;
+    try {
+      const res = await axios.post(API_ENDPOINTS.APP_FEATURES, { user_id: String(userId).trim(), cycles: 1 }, { timeout: 10000 });
+      period = cyclePeriod(userId, joining, res.data?.data?.cycles);
+    } catch (_) { /* offline: keep what we have */ }
+    if (period) {
+      publish(period);
+      try { await AsyncStorage.setItem(cacheKey(userId), JSON.stringify(period)); } catch (_) {}
+    } else if (isOver(active)) publish(calendarPeriod(userId, joining));
+    return active;
+  }
   try {
     const body = await WorkPeriodApi.get();
     const period = {
@@ -87,6 +124,14 @@ export const loadWorkPeriod = async (user) => {
   return active;
 };
 
+/** Loads the period again when its newest month is over (a new cycle started while the app stayed open) */
+let refreshing = null;
+export const refreshIfNewCycle = (user) => {
+  if (!user?.user_id || !active || active.userId !== user.user_id || !isOver(active)) return Promise.resolve();
+  if (!refreshing) refreshing = loadWorkPeriod(user).catch(() => {}).finally(() => { refreshing = null; });
+  return refreshing;
+};
+
 /** The period of this user, loaded on first use and updated whenever it reloads */
 export const useWorkPeriod = (user) => {
   const userId = user?.user_id;
@@ -96,22 +141,31 @@ export const useWorkPeriod = (user) => {
     listeners.add(listener);
     if (active && active.userId === userId) setPeriod(active);
     loadWorkPeriod(user);
-    return () => { listeners.delete(listener); };
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') refreshIfNewCycle(user); });
+    return () => { listeners.delete(listener); sub.remove(); };
   }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
   return period;
 };
 
+/** The month a filter shows after the period (re)loads: the current one when the filter was still on the previous current
+ *  month (prev; null = first load) or its month is no longer listed; an older month the employee chose stays. */
+export const monthAfterPeriod = (period, prev, shown) => {
+  const current = currentPeriodMonth(period);
+  if (!prev || shown === prev || !period.months.some((m) => m.month === shown)) return current;
+  return shown;
+};
+
 /** A screen's month filter kept on the employee's months: loads the period (the shared month helpers in
- *  components/EssUi.js use it), moves the filter to the current cycle month when the period first arrives, and back to
- *  it if the chosen month is no longer listed. `all` = the filter's "All months" value (left alone). */
+ *  components/EssUi.js use it) and moves the filter to the current cycle month when the period first arrives, when a new
+ *  cycle starts, and when the chosen month is no longer listed (monthAfterPeriod). `all` = the filter's "All months" value (left alone). */
 export const useMonthInPeriod = (user, month, setMonth, all) => {
   const period = useWorkPeriod(user);
-  const seen = useRef(false);
+  const newest = useRef(null);
   useEffect(() => {
     if (!period?.months?.length || month === all) return;
-    const current = currentPeriodMonth(period);
-    if (!seen.current) { seen.current = true; if (month !== current) setMonth(current); return; }
-    if (!period.months.some((m) => m.month === month)) setMonth(current);
+    const next = monthAfterPeriod(period, newest.current, month);
+    newest.current = currentPeriodMonth(period);
+    if (next !== month) setMonth(next);
   }, [period]); // eslint-disable-line react-hooks/exhaustive-deps
   return period;
 };
@@ -129,6 +183,26 @@ export const cycleMonthOf = (date, period) => {
   if (!d || !period) return null;
   const hit = (period.months || []).find((m) => m.start <= d && d <= m.end);
   return hit ? hit.month : null;
+};
+
+/** The month to ask the attendance API for, to get this day ('YYYY-MM-DD'): its cycle month. A day after the newest known
+ *  cycle (the period not reloaded yet) is in the next one; period unknown = the calendar month. */
+export const attendanceMonthOf = async (userId, day) => {
+  let period = active && active.userId === userId ? active : null;
+  if (!period) {
+    try { period = JSON.parse((await AsyncStorage.getItem(cacheKey(userId))) || 'null'); } catch (_) {}
+    if (!valid(period)) period = null;
+  }
+  const listed = cycleMonthOf(day, period);
+  if (listed) return listed;
+  const newest = period?.months?.[0];
+  if (newest && day > newest.end) {
+    const [y, m] = newest.month.split('-').map(Number);
+    const next = `${m === 12 ? y + 1 : y}-${pad(m === 12 ? 1 : m + 1)}`;
+    // More than a cycle behind (saved long ago): the calendar month is the better guess
+    return next >= day.slice(0, 7) ? next : day.slice(0, 7);
+  }
+  return day.slice(0, 7);
 };
 
 export const monthLabel = (month, short = false) => {

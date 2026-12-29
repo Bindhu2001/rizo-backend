@@ -10,7 +10,17 @@ const babel = require(path.join(__dirname, '..', 'node_modules', '@babel', 'core
 
 const store = new Map();
 const server = { answer: null, fail: false, rizoNew: {} };
+const v1 = { cycles: undefined, fail: false, asked: [] };
+// The phone's clock: null = the real one
+let clock = null;
+const RealDate = Date;
+global.Date = class extends RealDate {
+  constructor(...a) { super(...(a.length || !clock ? a : [RealDate.parse(clock)])); }
+};
 const stubs = {
+  'react-native': { AppState: { addEventListener: () => ({ remove: () => {} }) } },
+  axios: { post: async (url, body) => { v1.asked.push({ url, body }); if (v1.fail) throw new Error('Network Error'); return { data: { success: 1, data: { rizo_new: 0, cycles: v1.cycles } } }; } },
+  '../constants/Config': { API_ENDPOINTS: { APP_FEATURES: 'features' } },
   react: { useState: (v) => [v, () => {}], useEffect: () => {}, useRef: (v) => ({ current: v }) },
   '@react-native-async-storage/async-storage': { getItem: async (k) => store.get(k) ?? null, setItem: async (k, v) => { store.set(k, v); } },
   './RevampApi': { WorkPeriodApi: { get: async () => { if (server.fail) throw new Error('Network Error'); return server.answer; } } },
@@ -104,6 +114,57 @@ const CYCLE = {
     server.rizoNew.NEW2 = true; server.answer = { months: [{ month: 'x' }] };
     const p = await W.loadWorkPeriod({ user_id: 'NEW2' });
     assert.ok(p.months.length > 0 && /^\d{4}-\d{2}$/.test(p.months[0].month));
+  });
+
+  // Old-server company on a 26th-25th cycle; the API's list starts at next calendar month, as attendanceCycleMonths
+  const OLD = [
+    { month: '2027-01', start: '2026-12-26', end: '2027-01-25' },
+    ...CYCLE.months,
+    { month: '2026-07', start: '2026-06-26', end: '2026-07-25' },
+  ];
+  await check('old-server company: cycle months from the API, from today back to joining', async () => {
+    v1.cycles = OLD;
+    clock = '2026-12-25T10:00:00';
+    let p = await W.loadWorkPeriod({ user_id: 'OLDA1' });
+    assert.deepEqual(v1.asked[v1.asked.length - 1], { url: 'features', body: { user_id: 'OLDA1', cycles: 1 } });
+    assert.deepEqual(p.months.map((x) => x.month), ['2026-12', '2026-11', '2026-10', '2026-09', '2026-08']);
+    assert.ok(store.get('work_period_OLDA1'));
+    // App left open: nothing is asked again on the 25th, January comes on the 26th
+    const asked = v1.asked.length;
+    await W.refreshIfNewCycle({ user_id: 'OLDA1' });
+    assert.equal(v1.asked.length, asked);
+    clock = '2026-12-26T00:05:00';
+    await W.refreshIfNewCycle({ user_id: 'OLDA1' });
+    p = W.getActivePeriod();
+    assert.equal(W.currentPeriodMonth(p), '2027-01');
+  });
+
+  await check('the filter moves to a new cycle, but a chosen older month stays', async () => {
+    const p = W.getActivePeriod();
+    assert.equal(W.monthAfterPeriod(p, null, '2026-12'), '2027-01'); // first load
+    assert.equal(W.monthAfterPeriod(p, '2026-12', '2026-12'), '2027-01');
+    assert.equal(W.monthAfterPeriod(p, '2026-12', '2026-10'), '2026-10');
+    assert.equal(W.monthAfterPeriod(p, '2026-12', '2025-01'), '2027-01'); // no longer listed
+  });
+
+  await check('Home asks for the cycle month of the shift date', async () => {
+    assert.equal(await W.attendanceMonthOf('OLDA1', '2026-12-25'), '2026-12');
+    assert.equal(await W.attendanceMonthOf('OLDA1', '2026-12-26'), '2027-01');
+    // Another user's saved period (not loaded in this run), its newest cycle just over
+    store.set('work_period_SAVED1', JSON.stringify({ ...CYCLE, userId: 'SAVED1' }));
+    assert.equal(await W.attendanceMonthOf('SAVED1', '2026-12-25'), '2026-12');
+    assert.equal(await W.attendanceMonthOf('SAVED1', '2026-12-27'), '2027-01');
+    assert.equal(await W.attendanceMonthOf('NOBODY', '2026-12-27'), '2026-12'); // unknown: calendar month
+  });
+
+  await check('old-server company: API without cycles or offline', async () => {
+    clock = '2027-01-26T09:00:00'; v1.fail = true;
+    const p = await W.loadWorkPeriod({ user_id: 'OLDA1' });
+    assert.equal(W.currentPeriodMonth(p), '2027-01'); // saved list over: calendar months, as before
+    v1.fail = false; v1.cycles = undefined; clock = '2026-12-27T09:00:00';
+    const q = await W.loadWorkPeriod({ user_id: 'OLDB1' });
+    assert.equal(q.months[0].start, '2026-12-01');
+    clock = null;
   });
 
   await check('isoDay reads DD-MM-YYYY and skips empty dates', async () => {

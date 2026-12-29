@@ -24,7 +24,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { usePlanViewOnly, ViewOnlyBar } from '../components/PlanViewOnly';
 import { useSwipeBackToMainView } from '../components/useSwipeBack';
 import InnerPages from '../components/InnerPages';
-import { useWorkPeriod, calendarPeriod, monthOptions, currentPeriodMonth, outsidePeriod } from '../services/WorkPeriod';
+import { useWorkPeriod, calendarPeriod, monthOptions, currentPeriodMonth, monthAfterPeriod, refreshIfNewCycle, outsidePeriod } from '../services/WorkPeriod';
 import { VIEW_ONLY_MESSAGE } from '../services/MenuAccess';
 
 // With seconds, "09:15:42 AM" (user 2026-12-15) — punch and requested times. withSeconds false: the Enter Time field,
@@ -763,14 +763,16 @@ const AttendanceRegScreen = ({ navigation, route }) => {
 
   const [tab, setTab] = useState(route?.params?.initialTab || 'LOG');
   const [selectedMonth, setSelectedMonth] = useState(new Date());
-  // Opens on the current cycle month once the period is known; a month no longer in the list moves to the newest
-  const periodSeen = useRef(false);
+  // Opens on the current cycle month once the period is known; moves on when a new
+  // cycle starts (an older month the employee chose stays); a month no longer in the list moves to the newest
+  const newestMonth = useRef(null);
   useEffect(() => {
     if (!period?.months?.length) return;
     const toDate = (ym) => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1);
     const shown = monthKey(selectedMonth);
-    if (!periodSeen.current) { periodSeen.current = true; if (shown !== currentPeriodMonth(period)) setSelectedMonth(toDate(currentPeriodMonth(period))); return; }
-    if (!period.months.some((m) => m.month === shown)) setSelectedMonth(toDate(currentPeriodMonth(period)));
+    const next = monthAfterPeriod(period, newestMonth.current, shown);
+    newestMonth.current = currentPeriodMonth(period);
+    if (next !== shown) setSelectedMonth(toDate(next));
   }, [period]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [attLogs, setAttLogs] = useState([]);
@@ -863,6 +865,7 @@ const AttendanceRegScreen = ({ navigation, route }) => {
 
   useFocusEffect(
     useCallback(() => {
+      refreshIfNewCycle(user);
       fetchData();
     }, [fetchData])
   );
