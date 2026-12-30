@@ -24,7 +24,7 @@ import InnerPages from '../components/InnerPages';
 import { API_ENDPOINTS } from '../constants/Config';
 import { setSignupCompany, isSignupRizoNew } from '../services/SignupScan';
 import {
-  cfKey, fieldLabel, loadSignupFields, saveSignupValues, formatHint, cleanInput, inputMax, keyboardFor, capitalizeFor, valueError, dateText, isoDate,
+  cfKey, fieldLabel, loadOfferValues, loadSignupFields, saveSignupValues, formatHint, cleanInput, inputMax, keyboardFor, capitalizeFor, valueError, dateText, isoDate,
 } from '../services/AdditionalFields';
 
 const MAX_DOB = (() => { const d = new Date(); d.setFullYear(d.getFullYear() - 18); return d; })();
@@ -414,6 +414,7 @@ const SignupScreen = ({ navigation }) => {
   const [extraFields, setExtraFields] = useState([]);
   const [extraValues, setExtraValues] = useState({});
   const [extraErrors, setExtraErrors] = useState({});
+  const [offerValuesFor, setOfferValuesFor] = useState(''); // "company|offer" whose values were filled in
   const [extraPicker, setExtraPicker] = useState(null); // the dropdown field whose list is open
   const [extraDateField, setExtraDateField] = useState(null); // the date field whose calendar is open
   const [extraSaveFailed, setExtraSaveFailed] = useState(false);
@@ -482,8 +483,18 @@ const SignupScreen = ({ navigation }) => {
       const rizoNew = ok && (flag === 1 || flag === '1' || flag === true);
       setSignupCompany(code, rizoNew);
       // This company's Additional Details (only companies on the new server have them)
-      if (rizoNew) loadSignupFields(code).then(setExtraFields);
-      else setExtraFields([]);
+      if (rizoNew) {
+        loadSignupFields(code).then(setExtraFields);
+        // With an Offer ID: what HR already filled in on the offer, to confirm or correct. Anything typed stays.
+        const offerCode = offerId.trim();
+        if (offerCode && offerValuesFor !== `${code}|${offerCode}`) {
+          loadOfferValues(code, offerCode).then((values) => {
+            if (!Object.keys(values).length) return;
+            setExtraValues((prev) => ({ ...values, ...Object.fromEntries(Object.entries(prev).filter(([, v]) => v)) }));
+            setOfferValuesFor(`${code}|${offerCode}`);
+          });
+        }
+      } else setExtraFields([]);
       if (ok && Array.isArray(raw) && raw.length > 0) {
         setCountries(raw.map(c => ({ id: c.id, country_name: c.country_name })));
       } else {
@@ -643,10 +654,11 @@ const SignupScreen = ({ navigation }) => {
         const extraToSave = Object.fromEntries(
           extraFields.map((f) => [cfKey(f), String(extraValues[cfKey(f)] || '').trim()]).filter(([, v]) => v),
         );
-        if (Object.keys(extraToSave).length && res.data.upload_token) {
+        const offerShown = !!offerId.trim() && offerValuesFor === `${companyCode.trim()}|${offerId.trim()}`;
+        if ((Object.keys(extraToSave).length || offerShown) && res.data.upload_token) {
           setSubmitNote('Saving additional details...');
           const extraError = await saveSignupValues({
-            companyCode, empJoinId: res.data.emp_join_id, uploadToken: res.data.upload_token, values: extraToSave,
+            companyCode, empJoinId: res.data.emp_join_id, uploadToken: res.data.upload_token, values: extraToSave, offerShown,
           });
           if (extraError) { console.log('Additional details not saved', extraError); setExtraSaveFailed(true); }
         }

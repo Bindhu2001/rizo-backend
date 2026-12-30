@@ -27,14 +27,29 @@ export const loadSignupFields = async (companyCode) => {
   }
 };
 
-/** Saves the values on the new sign-up (after register). Returns '' or the error to show. */
-export const saveSignupValues = async ({ companyCode, empJoinId, uploadToken, values }) => {
+/** What HR filled in on the candidate's accepted offer ({ cf_<id>: value }), to pre-fill; {} when there is none. */
+export const loadOfferValues = async (companyCode, offerCode) => {
+  try {
+    const res = await axios.post(API_ENDPOINTS.SIGNUP_ADDITIONAL_FIELDS, {
+      company_code: String(companyCode || '').trim().toUpperCase(),
+      offer_code: offerCode,
+    }, { headers: { 'Content-Type': 'application/json' }, timeout: 10000 });
+    return res.data?.values && typeof res.data.values === 'object' ? res.data.values : {};
+  } catch (_) {
+    return {};
+  }
+};
+
+/** Saves the values on the new sign-up (after register). Returns '' or the error to show. offerShown: the offer's
+ *  values were pre-filled, so one the person cleared stays empty. */
+export const saveSignupValues = async ({ companyCode, empJoinId, uploadToken, values, offerShown }) => {
   try {
     const res = await axios.post(API_ENDPOINTS.SIGNUP_ADDITIONAL_FIELDS, {
       company_code: String(companyCode || '').trim().toUpperCase(),
       emp_join_id: empJoinId,
       upload_token: uploadToken,
       values,
+      offer_shown: !!offerShown,
     }, { headers: { 'Content-Type': 'application/json' }, timeout: 20000 });
     return res.data?.success === 1 ? '' : (res.data?.error || 'Could not save the Additional Details.');
   } catch (e) {
@@ -42,13 +57,14 @@ export const saveSignupValues = async ({ companyCode, empJoinId, uploadToken, va
   }
 };
 
-/** A short note of the format, shown as the box's placeholder. */
+/** The example shown inside an empty box: none for Letters only, Numbers only, Letters and numbers or Email
+ *  (user 2026-12-30), as on the website. */
 export const formatHint = (f) => {
   switch (fmtOf(f)) {
-    case 'alpha': return 'Letters only';
-    case 'digits': return 'Numbers only';
-    case 'alnum': return 'Letters and numbers';
-    case 'email': return 'name@example.com';
+    case 'alpha':
+    case 'digits':
+    case 'alnum':
+    case 'email': return '';
     case 'pattern': return f.text_pattern || '';
     default: return f.field_type === 'number' ? 'Number' : f.field_label;
   }
