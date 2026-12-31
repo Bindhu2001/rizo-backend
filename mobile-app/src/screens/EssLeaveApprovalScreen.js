@@ -32,6 +32,8 @@ const STATUS_COLOR = {
   'Cancellation Authorized': { bg: '#F3F4F6', color: '#374151' },
   'Cancellation Approved': { bg: '#F3F4F6', color: '#374151' },
 };
+const fmtDays = (n) => { const v = Number(n) || 0; return `${v} day${v === 1 ? '' : 's'}`; };
+
 const STATUS_LABEL = {
   CancellationOfAuthorized: 'Cancellation of Authorized',
   CancellationOfApproved: 'Cancellation of Approved',
@@ -157,6 +159,15 @@ const EssLeaveApprovalScreen = ({ navigation, route }) => {
             {!!(row.designation || row.department) && (
               <Text style={[s.sub, { color: theme.textMuted }]} numberOfLines={1}>{[row.designation, row.department].filter(Boolean).join(' · ')}</Text>
             )}
+            {/* The same line as the other companies' Leave Approvals (LeaveApprovalScreen); not there until the
+                server sends the count */}
+            {tab === 'pending' && !state.cancellation && row.taken_this_month != null && (
+              <Text style={[s.taken, { color: Number(row.taken_this_month) > 0 ? (theme.isDark ? '#FBBF24' : '#B45309') : theme.textMuted }]}>
+                {Number(row.taken_this_month) > 0
+                  ? `Already taken ${fmtDays(row.taken_this_month)} this month`
+                  : 'No other leave this month'}
+              </Text>
+            )}
           </View>
           <StatusChip status={row.LEAVESTATUS} colors={STATUS_COLOR} labels={STATUS_LABEL} />
         </View>
@@ -262,6 +273,7 @@ const s = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 },
   name: { fontSize: moderateScale(14.5), fontWeight: '800' },
   sub: { fontSize: moderateScale(11.5), marginTop: 1 },
+  taken: { fontSize: moderateScale(12), fontWeight: '700', marginTop: 3 },
   actions: { flexDirection: 'row', gap: 8 },
   lockNote: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 9, marginTop: 4 },
   lockNoteText: { fontSize: moderateScale(12), fontWeight: '700', color: '#DC2626' },
