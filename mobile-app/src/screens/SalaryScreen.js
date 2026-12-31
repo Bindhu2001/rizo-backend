@@ -1,5 +1,6 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform, Image, RefreshControl } from 'react-native';
+import { duringSheet } from '../services/SystemSheet';
 import { Text, iconColor, tintBg } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -270,7 +271,7 @@ const SalaryScreen = ({ navigation, route }) => {
   const shareSlip = async (uri) => {
     try {
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { UTI: '.pdf', mimeType: 'application/pdf', dialogTitle: 'Save Salary Slip' });
+        await duringSheet(Sharing.shareAsync(uri, { UTI: '.pdf', mimeType: 'application/pdf', dialogTitle: 'Save Salary Slip' }));
       } else {
         showAlert('error', 'Error', 'Sharing/Downloading is not available on this device.');
       }

@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, StyleSheet, Modal, TouchableOpacity, Platform } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, Platform } from 'react-native';
+import Modal from './AppModal'; // closes by itself at sign-out
 import { Text, tintBg, iconOnTint } from './AppText';
 import { CheckCircle, XCircle, AlertTriangle, Info, X } from 'lucide-react-native';
 import { SHADOWS, moderateScale } from './Theme';

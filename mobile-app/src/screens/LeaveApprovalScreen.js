@@ -1,8 +1,9 @@
 ﻿import { useState, useCallback, useEffect } from 'react';
 import {
   View, StyleSheet, TouchableOpacity, SectionList, FlatList,
-  Pressable, Modal, ActivityIndicator, StatusBar
+  Pressable, ActivityIndicator, StatusBar
 } from 'react-native';
+import Modal from '../components/AppModal'; // closes by itself at sign-out
 import { Text, TextInput, badgeBg, iconColor, iconOnPurple, iconOnTint, tintBg, tintBorder } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import LongTextBox from '../components/LongTextBox';

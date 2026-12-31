@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, TouchableOpacity, Modal, ScrollView } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import Modal from './AppModal'; // closes by itself at sign-out
 import { Text, iconColor } from './AppText';
 import { useNavigation } from '@react-navigation/native';
 import { COLORS, SHADOWS, moderateScale, hp } from './Theme';

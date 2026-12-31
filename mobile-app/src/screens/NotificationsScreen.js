@@ -1,7 +1,9 @@
 ﻿import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Modal, Image, RefreshControl } from 'react-native';
+import { View, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Image, RefreshControl } from 'react-native';
+import Modal from '../components/AppModal'; // closes by itself at sign-out
 import { Text, badgeBg, iconColor, iconOnPurple, PURPLE_SOFT_DARK, tintBg } from '../components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { format } from 'date-fns';
 import { useFooterPadding } from '../components/KeyboardDoneBar';
 import {
   Bell, CheckCircle, Calendar, FileText, AlertCircle, X,
@@ -193,17 +195,10 @@ const NotificationsScreen = ({ navigation }) => {
     return tintBg('#FF9800', theme, '#FFF3E0');
   };
 
+  // edited by Bindhu 31-12-2026: the exact date and time, dd/mm/yyyy hh:mm:ss AM/PM (it said "5 days ago")
   const formatTime = (isoString) => {
-    const date = new Date(isoString);
-    const now = new Date();
-    const diffMs = now - date;
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMins / 60);
-    const diffDays = Math.floor(diffHours / 24);
-    if (diffMins < 60) return `${diffMins || 1} mins ago`;
-    if (diffHours < 24) return `${diffHours} hours ago`;
-    if (diffDays === 1) return `Yesterday`;
-    return `${diffDays} days ago`;
+    const d = new Date(isoString || '');
+    return isNaN(d.getTime()) ? '' : format(d, 'dd/MM/yyyy hh:mm:ss a');
   };
 
   const renderItem = ({ item }) => {

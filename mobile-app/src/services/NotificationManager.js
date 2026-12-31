@@ -3,8 +3,8 @@ import * as BackgroundFetch from 'expo-background-fetch';
 import * as TaskManager from 'expo-task-manager';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getLoggedUser, getLeavesLocal, saveNotificationLocal, markNotificationsAsReadLocal } from './LocalDB';
-import { clearShiftReminders, refreshShiftReminders } from './ShiftReminders';
+import { getLoggedUser, getLeavesLocal, saveNotificationLocal, saveNotificationOnce, markNotificationsAsReadLocal } from './LocalDB';
+import { saveShownReminders, clearShiftReminders, refreshShiftReminders } from './ShiftReminders';
 import * as Network from 'expo-network';
 import { clearRevampToken, PushTokenApi, AnnouncementsApi } from './RevampApi';
 import { API_ENDPOINTS } from '../constants/Config';
@@ -28,14 +28,39 @@ const APPROVAL_REMINDER_KEY = 'approval_reminder_user';
 const IMMEDIATE_TRIGGER = Platform.OS === 'android' ? { channelId: 'default' } : null;
 
 // Configure Expo Notifications globally
+// edited by Bindhu 31-12-2026: the same punch reminder a second time (the server's and the phone's own copy, or sent
+// again) while the app is open: neither shown nor heard (user 2026-12-31). A short-hours alert with a new figure is
+// not the same one, so the text counts too.
+const reminderKey = (n) => {
+  const content = n?.request?.content;
+  const ref = String(content?.data?.ref || '');
+  return ref.startsWith('shift_') ? `${ref}|${content?.body || ''}` : null;
+};
+const remindersSeen = new Set();
+const cameBefore = async (notification) => {
+  const key = reminderKey(notification);
+  if (!key) return false;
+  if (remindersSeen.has(key)) return true;
+  remindersSeen.add(key);
+  // Came while the app was closed, and still in the phone's notification bar
+  const inBar = await Notifications.getPresentedNotificationsAsync().catch(() => []);
+  return inBar.some((n) => reminderKey(n) === key);
+};
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
+  handleNotification: async (notification) => {
+    const show = !(await cameBefore(notification).catch(() => false));
+    return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: show };
+  },
 });
+
+// When a notification arrived, in ms (undefined = not known): an iPhone gives seconds, Android ms. Never later than now
+// (another clock). The Notifications page shows the exact time, and one that came while the app was closed is only
+// saved when the app opens — added by Bindhu 31-12-2026
+const arrivedAt = (notification) => {
+  const n = Number(notification?.date);
+  if (!(n > 0)) return undefined;
+  return Math.min(Math.round(n < 1e11 ? n * 1000 : n), Date.now());
+};
 
 class NotificationManager {
   static isChecking = false;
@@ -152,15 +177,12 @@ class NotificationManager {
       if (!ref) return;
       const user = await getLoggedUser();
       if (!user?.user_id) return;
-      const { initDB } = require('./LocalDB');
-      const db = await initDB();
-      const existing = await db.getFirstAsync(`SELECT id FROM notifications WHERE type = ? AND user_id = ?`, [ref, user.user_id]); // per person (shared phone)
-      if (existing) return;
-      await saveNotificationLocal({
+      await saveNotificationOnce({ // per person (shared phone)
         userId: user.user_id,
         title: content.title || '',
         message: content.body || '',
         type: ref,
+        at: arrivedAt(notification),
       });
     } catch (e) {
       console.log('[NotificationManager] recordPush error:', e?.message);
@@ -175,6 +197,14 @@ class NotificationManager {
     } catch (_) {}
   }
 
+  // Everything that popped up while nobody was looking goes into the bell list: what is still in the phone's
+  // notification bar, and the phone's own punch reminders even when swiped away — added by Bindhu 31-12-2026
+  static async recordShown() {
+    await NotificationManager.recordPresentedPushes();
+    const user = await getLoggedUser().catch(() => null);
+    await saveShownReminders(user?.user_id);
+  }
+
   // Bypass cooldown — use when a status change is expected immediately
   static async forceCheck() {
     this.lastCheckTime = 0;
@@ -182,6 +212,7 @@ class NotificationManager {
   }
 
   static async checkStatusChanges() {
+    await NotificationManager.recordShown(); // on this phone only, so every time; the server checks below have a pause
     if (this.isChecking) return;
     if (Date.now() - this.lastCheckTime < this.CHECK_COOLDOWN_MS) return;
     this.isChecking = true;
@@ -192,9 +223,6 @@ class NotificationManager {
         this.isChecking = false;
         return;
       }
-
-      // Server pushes already shown → recorded first, so the checks below skip them
-      await this.recordPresentedPushes();
 
       // edited by Bindhu 28-11-2026: requests that wait on this person, once after each sign-in // end
       await this.remindPendingApprovals(user);
@@ -480,7 +508,7 @@ TaskManager.defineTask(BG_TASK_NAME, async () => {
   try {
     const user = await getLoggedUser();
     if (!user) return BackgroundFetch.BackgroundFetchResult.NoData;
-    await NotificationManager.recordPresentedPushes();
+    await NotificationManager.recordShown();
     // First, before the slower checks: the reminders below and on the server count these punches
     await NotificationManager.sendWaitingPunches();
     await NotificationManager.checkLeavesDiff(user);
@@ -503,6 +531,12 @@ TaskManager.defineTask(BG_TASK_NAME, async () => {
 // out here, before it is opened again (services/DeviceGuard.js; loaded here, not at the top: it imports SignOut.js,
 // which imports this file)
 TaskManager.defineTask(BG_PUSH_TASK_NAME, async () => {
+  // edited by Bindhu 31-12-2026: Android runs this for a push that pops up too: into the bell list now, before it can be
+  // swiped away (a moment later: the phone is still putting it in its notification bar)
+  if (Platform.OS === 'android') {
+    await new Promise((r) => setTimeout(r, 1500));
+    await NotificationManager.recordShown().catch(() => {});
+  }
   try {
     await require('./DeviceGuard').onDeviceReset();
     await NotificationManager.onPunchSync();

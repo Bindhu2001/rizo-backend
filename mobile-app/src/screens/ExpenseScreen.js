@@ -1,8 +1,10 @@
 ﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, StyleSheet, TouchableOpacity,
-  ActivityIndicator, Modal, Platform, Pressable, RefreshControl, BackHandler
+  ActivityIndicator, Platform, Pressable, RefreshControl, BackHandler
 } from 'react-native';
+import { duringSheet } from '../services/SystemSheet';
+import Modal from '../components/AppModal'; // closes by itself at sign-out
 import { Text, TextInput, iconColor, tintBg } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -444,11 +446,11 @@ const ExpenseScreen = ({ navigation, route }) => {
 
   const pickFromFiles = async () => {
     try {
-      const result = await DocumentPicker.getDocumentAsync({
+      const result = await duringSheet(DocumentPicker.getDocumentAsync({
         type: ['image/jpeg', 'image/jpg', 'application/pdf'],
         multiple: false,
         copyToCacheDirectory: true,
-      });
+      }));
       if (!result.canceled && result.assets?.length > 0) {
         const file = result.assets[0];
         if (file.size > 5 * 1024 * 1024) {

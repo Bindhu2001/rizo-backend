@@ -6,6 +6,7 @@ import { auditSignOut } from './AuditTrail';
 import { resetPhotos } from './photoSource';
 import { forgetLatestDetails } from './EmployeeSync';
 import { Text } from '../components/AppText';
+import { closePopups, allowPopups } from '../components/AppModal';
 
 // The app's one sign-out (added by Bindhu 18-12-2026): Profile > Sign Out, the sign-out after a password reset, the
 // plan-lock screen, the Terms "Disagree", the splash (Terms still to agree, offline) and the device check
@@ -35,12 +36,16 @@ export const signOutApp = (navigation, userId, notice, fromSplash = false) => {
   if (running) return running;
   publish(true);
   running = (async () => {
+    // edited by Bindhu 31-12-2026: the keyboard and any open popup (a form, its month list) close first; on an iPhone a
+    // popup still open while the sign-in page came left that page untouchable (components/AppModal.js)
+    const popupsClosed = closePopups().catch(() => {});
     try { await auditSignOut(); } catch (_) {}
     try { await NotificationManager.unregisterToken(userId); } catch (_) {}
     try { await clearUserSession(); } catch (_) {}
     // edited by Bindhu 19-12-2026: the saved own photo and latest details go too (the next employee starts fresh)
     try { await resetPhotos(); } catch (_) {}
     forgetLatestDetails();
+    await popupsClosed;
     try {
       const params = { ...(notice ? { notice } : {}), ...(fromSplash ? { fromSplash: true } : {}) };
       rootOf(navigation)?.reset?.({ index: 0, routes: [{ name: 'Login', params: Object.keys(params).length ? params : undefined }] });
@@ -48,8 +53,8 @@ export const signOutApp = (navigation, userId, notice, fromSplash = false) => {
       console.log('[SignOut] open Login failed:', e?.message);
     }
   })().finally(() => {
-    // The cover stays until the sign-in page has slid in
-    setTimeout(() => { running = null; publish(false); }, 600);
+    // The cover stays until the sign-in page has slid in; its "Signed out" message opens only then (allowPopups)
+    setTimeout(() => { running = null; publish(false); allowPopups(); }, 600);
   });
   return running;
 };

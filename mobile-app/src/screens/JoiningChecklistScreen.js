@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
+import { duringSheet } from '../services/SystemSheet';
 import { useFocusEffect } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
 import { CheckCircle2, XCircle, FileText } from 'lucide-react-native';
@@ -106,7 +107,7 @@ const JoiningChecklistScreen = ({ navigation, route }) => {
   };
   const fromFiles = async () => {
     try {
-      const r = await DocumentPicker.getDocumentAsync({ type: FILE_TYPES, multiple: false, copyToCacheDirectory: true });
+      const r = await duringSheet(DocumentPicker.getDocumentAsync({ type: FILE_TYPES, multiple: false, copyToCacheDirectory: true }));
       if (!r.canceled && r.assets?.length) attach(r.assets[0]);
     } catch (_) { setAlertCfg({ type: 'error', title: 'Error', message: 'Could not open the file picker.' }); }
   };

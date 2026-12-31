@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { View, TouchableOpacity, StyleSheet, Modal, Platform, Switch, Keyboard, ActivityIndicator } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, Platform, Switch, Keyboard, ActivityIndicator } from 'react-native';
+import Modal from './AppModal'; // closes by itself at sign-out
 import { Text, TextInput, badgeBg, iconColor, iconOnPurple } from './AppText';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import * as DocumentPicker from 'expo-document-picker';

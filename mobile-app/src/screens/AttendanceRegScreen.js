@@ -1,9 +1,11 @@
 ﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, StyleSheet, TouchableOpacity,
-  ActivityIndicator, Modal, Platform,
+  ActivityIndicator, Platform,
   Pressable, Dimensions, Image, RefreshControl, BackHandler
 } from 'react-native';
+import { useOpenKeyboard } from '../components/openKeyboard';
+import Modal from '../components/AppModal'; // closes by itself at sign-out
 import { Text, TextInput, PURPLE_SOFT_DARK, iconColor, tintBg, tintBorder, darkOnLight } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -90,10 +92,11 @@ const FloatingInput = ({ label, value, onPress, icon, active, multiline, onChang
   // edited by Bindhu 15-12-2026 (issue 13): a typing field — a tap anywhere in its box opens the keyboard, not only
   // on the text line
   const inputRef = useRef(null);
+  const openKeyboard = useOpenKeyboard();
   const typing = multiline || editable;
   const Container = typing ? Pressable : (onPress && !editable) ? TouchableOpacity : View;
   const containerProps = typing
-    ? { accessible: false, onPress: () => inputRef.current?.focus() }
+    ? { accessible: false, onPress: () => openKeyboard(inputRef) }
     : { activeOpacity: (onPress && !editable) ? 0.7 : 1, onPress: !editable ? onPress : undefined };
   // end
 

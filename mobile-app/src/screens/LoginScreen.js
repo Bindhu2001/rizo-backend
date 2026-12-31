@@ -3,6 +3,7 @@ import {
   View, TouchableOpacity, StyleSheet,
   ActivityIndicator, Image, StatusBar, Platform, Pressable
 } from 'react-native';
+import { useOpenKeyboard } from '../components/openKeyboard';
 import { Text, TextInput } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -62,6 +63,8 @@ const LoginScreen = ({ navigation, route }) => {
 
   const passwordRef = useRef(null);
   const userIdRef = useRef(null);
+
+  const openKeyboard = useOpenKeyboard(); // a tapped field always gets its keyboard
 
   const handleLogin = async () => {
     if (!userId || !password) {
@@ -185,7 +188,7 @@ const LoginScreen = ({ navigation, route }) => {
             <View style={styles.inputGroup}>
               <Pressable
                 accessible={false}
-                onPress={() => userIdRef.current?.focus()}
+                onPress={() => openKeyboard(userIdRef)}
                 style={[styles.inputBox, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
               >
                 <Mail color={theme.textMuted} size={20} />
@@ -208,7 +211,7 @@ const LoginScreen = ({ navigation, route }) => {
 
               <Pressable
                 accessible={false}
-                onPress={() => passwordRef.current?.focus()}
+                onPress={() => openKeyboard(passwordRef)}
                 style={[styles.inputBox, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
               >
                 <Lock color={theme.textMuted} size={20} />

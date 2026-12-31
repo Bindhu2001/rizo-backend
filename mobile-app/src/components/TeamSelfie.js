@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Image, Modal, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Image, TouchableOpacity, StyleSheet } from 'react-native';
+import Modal from './AppModal'; // closes by itself at sign-out
 import { X } from 'lucide-react-native';
 import { Text } from './AppText';
 import { moderateScale } from './Theme';

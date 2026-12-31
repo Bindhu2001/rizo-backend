@@ -1,6 +1,7 @@
 import React from 'react';
 import { Text as RNText, TextInput as RNTextInput, StyleSheet } from 'react-native';
 import { useTheme } from './ThemeContext';
+import { useOpenKeyboard } from './openKeyboard';
 
 // The app's Text and TextInput: React Native's own, with a limit on how far the phone's font size setting can
 // enlarge them. Text still grows for people who set a bigger font, up to Android's "Largest" (1.3x); the extra
@@ -134,10 +135,15 @@ export const Text = React.forwardRef(({ onLightBg, onPurple, onTint, children, .
 Text.displayName = 'Text';
 
 // Light theme: a pale grey placeholder is shown in the darker muted grey, like the text above
-export const TextInput = React.forwardRef(({ placeholderTextColor, ...props }, ref) => {
+export const TextInput = React.forwardRef(({ placeholderTextColor, onPress, ...props }, ref) => {
   const theme = useTheme();
+  // edited by Bindhu 31-12-2026: a tapped field always gets its keyboard (openKeyboard.js)
+  const field = React.useRef(null);
+  React.useImperativeHandle(ref, () => field.current, []);
+  const openKeyboard = useOpenKeyboard();
+  const tapped = (e) => { onPress?.(e); if (props.editable !== false) openKeyboard(field); };
   const ph = !theme?.isDark && isHex(placeholderTextColor) && LIGHT_FAINT_GREYS.has(placeholderTextColor.slice(0, 7).toUpperCase())
     ? LIGHT_MUTED : placeholderTextColor;
-  return <RNTextInput maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} placeholderTextColor={ph} ref={ref} />;
+  return <RNTextInput maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} onPress={tapped} placeholderTextColor={ph} ref={field} />;
 });
 TextInput.displayName = 'TextInput';

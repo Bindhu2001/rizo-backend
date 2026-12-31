@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-  View, StyleSheet, TouchableOpacity, Modal, ActivityIndicator, Pressable, Platform, Keyboard,
+  View, StyleSheet, TouchableOpacity, ActivityIndicator, Pressable, Platform, Keyboard,
 } from 'react-native';
+import Modal from './AppModal'; // closes by itself at sign-out
 import { Text, TextInput, badgeBg, iconColor, tintBg, tintBorder } from './AppText';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import KeyboardDoneBar, { doneBarId } from './KeyboardDoneBar';

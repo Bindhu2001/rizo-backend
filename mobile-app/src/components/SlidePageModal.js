@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Modal, PanResponder, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, PanResponder, View, useWindowDimensions } from 'react-native';
+import Modal from './AppModal'; // closes by itself at sign-out
 
 // A full-screen page kept in a Modal (Visits: Going to Meet, My Client Visits) that slides in from the right and
 // Back slides it out to the right, like every other page (App.js), on Android and iOS. A Modal's own "slide" comes

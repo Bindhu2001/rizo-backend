@@ -6,7 +6,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { format } from 'date-fns';
 import { API_ENDPOINTS } from '../constants/Config';
-import { getPunchesBetween } from './LocalDB';
+import { getPunchesBetween, saveNotificationOnce } from './LocalDB';
 import { assignShiftDates } from './ShiftDate';
 import { fetchServerDay, getCachedServerPunches, mergePunches } from './AllPunches';
 import { ShiftRemindersApi } from './RevampApi';
@@ -60,6 +60,8 @@ const SHORT_ALERT_DELAY_MS = 15 * 60 * 1000;
 const SERVER_SHORT_LEAD_MS = 60 * 1000;
 const SHORT_TITLE = '📝 Short hours today';
 // end
+// The server's push of the same reminder has the same name (rizo-revamp lib/shiftReminders.ts reminderName), so on
+// the phone the later one replaces the first: never two of the same (user 2026-12-31). Change both together.
 const REMINDER_PREFIX = 'shift-r-';
 const SHORT_PREFIX = 'shift-short-';
 const REMIND_DAY_TYPES = new Set(['WORKING', 'HALF_DAY', 'HALF_DAY_LEAVE']);
@@ -144,6 +146,7 @@ export const setRemindersEnabled = async (enabled, userId) => {
   if (enabled) await refreshShiftReminders(userId, { forceFetch: true });
   else {
     await clearShiftReminders();
+    if (userId) await closePhonePlan(userId);
     // The server's copies stop too
     if (userId) await sendServerPlan(userId, []);
   }
@@ -287,6 +290,48 @@ export const getCachedShiftSchedule = async (userId) => {
 // Goes up when the reminders are cleared (signed out, switched off): a re-plan asked for before that stops
 let clearedCount = 0;
 
+// ── The phone's own reminders in the bell list (added by Bindhu 31-12-2026) ──
+// The bell list (Notifications page) keeps a reminder by its ref. The server's had one, the phone's own had none: on a
+// phone that makes its own they popped up but were never listed (user 2026-12-31, Android). Now they carry the
+// server's ref (lib/shiftReminders.ts), so the same reminder is listed once; and what the phone has scheduled is
+// remembered here, so one swiped away before the app was opened is listed too, with the time it popped up.
+const reminderRef = (date, kind) => `shift_${date}_${kind}`;
+const PHONE_PLAN_KEY = (userId) => `shift_phone_plan_${userId}`; // [{ ref, title, body, at }]
+const readPhonePlan = async (userId) => {
+  try {
+    const list = JSON.parse(await AsyncStorage.getItem(PHONE_PLAN_KEY(userId)) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (_) { return []; }
+};
+const writePhonePlan = (userId, list) =>
+  AsyncStorage.setItem(PHONE_PLAN_KEY(userId), JSON.stringify(list)).catch(() => {});
+
+/** Puts the phone's own reminders that have popped up by now into the bell list. Never throws. */
+export const saveShownReminders = async (userId) => {
+  if (!userId) return;
+  try {
+    const now = Date.now();
+    const shown = (await readPhonePlan(userId)).filter((r) => r.at <= now);
+    if (!shown.length) return;
+    // Notifications not allowed on this phone: nothing popped up
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status === 'granted') {
+      for (const r of shown) await saveNotificationOnce({ userId, title: r.title, message: r.body, type: r.ref, at: r.at });
+    }
+    // Read again: a re-plan may have changed the list meanwhile
+    const refs = new Set(shown.map((r) => `${r.ref}|${r.at}`));
+    await writePhonePlan(userId, (await readPhonePlan(userId)).filter((r) => !refs.has(`${r.ref}|${r.at}`)));
+  } catch (e) {
+    console.log('[ShiftReminders] bell list not updated', e?.message);
+  }
+};
+
+// The reminders are being cancelled: the ones shown so far are listed, the rest forgotten
+const closePhonePlan = async (userId) => {
+  await saveShownReminders(userId);
+  await AsyncStorage.removeItem(PHONE_PLAN_KEY(userId)).catch(() => {});
+};
+
 const cancelAll = async () => {
   await cancelByPrefix(REMINDER_PREFIX);
   await cancelByPrefix(SHORT_PREFIX);
@@ -295,7 +340,10 @@ const cancelAll = async () => {
 /** signedOutId: signing out — this phone gets no server reminders for that employee any more */
 export const clearShiftReminders = async (signedOutId) => {
   clearedCount += 1;
-  if (signedOutId) await AsyncStorage.removeItem(SERVER_PLAN_KEY(signedOutId)).catch(() => {});
+  if (signedOutId) {
+    await AsyncStorage.removeItem(SERVER_PLAN_KEY(signedOutId)).catch(() => {});
+    await closePhonePlan(signedOutId);
+  }
   await cancelAll();
 };
 
@@ -330,7 +378,7 @@ let waiting = null;
 
 const replan = async (userId, forceFetch, clearedBefore) => {
   try {
-    if (!(await isRemindersEnabled(userId))) { await cancelAll(); await sendServerPlan(userId, []); return; }
+    if (!(await isRemindersEnabled(userId))) { await cancelAll(); await closePhonePlan(userId); await sendServerPlan(userId, []); return; }
 
     const days = await loadSchedule(userId, forceFetch);
     if (!days) return; // the shifts are not known: what is planned stays
@@ -356,7 +404,11 @@ const replan = async (userId, forceFetch, clearedBefore) => {
     const nextShortState = {};
 
     if (clearedCount !== clearedBefore) return; // signed out / switched off meanwhile
+    await saveShownReminders(userId); // before the old plan is replaced
     await cancelByPrefix(REMINDER_PREFIX);
+    // Cancelled just now, so never shown; the short-hours alerts are still scheduled
+    await writePhonePlan(userId, (await readPhonePlan(userId)).filter((r) => r.ref.endsWith('_short')));
+    const onThisPhone = []; // what this phone has scheduled itself, for the bell list
 
     // edited by Bindhu 28-11-2026: a short-hours alert still waiting for a date that is no longer a working day (a shift
     // exception / week off, holiday or leave added since) is cancelled — the loop below only visits working days
@@ -446,7 +498,10 @@ const replan = async (userId, forceFetch, clearedBefore) => {
     }
     if (!serverSends) {
       for (const p of plan) {
-        if (p.onPhone && p.at > Date.now()) await schedule(`${REMINDER_PREFIX}${p.date}-${p.kind}`, p.title, p.body, new Date(p.at), { type: 'SHIFT_REMINDER' });
+        if (!p.onPhone || p.at <= Date.now()) continue;
+        const ref = reminderRef(p.date, p.kind);
+        await schedule(`${REMINDER_PREFIX}${p.date}-${p.kind}`, p.title, p.body, new Date(p.at), { type: 'SHIFT_REMINDER', ref });
+        onThisPhone.push({ ref, title: p.title, body: p.body, at: p.at });
       }
     }
 
@@ -454,15 +509,18 @@ const replan = async (userId, forceFetch, clearedBefore) => {
     const shortOnPhone = async (s) => {
       const shortId = `${SHORT_PREFIX}${s.date}`;
       const prev = shortState[s.date];
+      const ref = reminderRef(s.date, 'short');
       // Already scheduled or shown for these punches — but one the server was to send, still to come, is the phone's
       // to schedule now (the server no longer has it)
       if (prev && prev.worked === s.worked && !(prev.server && prev.fireAt > now)) {
         nextShortState[s.date] = prev;
+        if (!prev.server && prev.fireAt > now) onThisPhone.push({ ref, title: SHORT_TITLE, body: shortText(s), at: prev.fireAt });
         return;
       }
       const fireAt = Math.max(now + 2000, s.fireAt);
       await Notifications.cancelScheduledNotificationAsync(shortId).catch(() => {});
-      await schedule(shortId, SHORT_TITLE, shortText(s), new Date(fireAt), { type: 'SHORT_HOURS', date: s.date });
+      await schedule(shortId, SHORT_TITLE, shortText(s), new Date(fireAt), { type: 'SHORT_HOURS', date: s.date, ref });
+      onThisPhone.push({ ref, title: SHORT_TITLE, body: shortText(s), at: fireAt });
       nextShortState[s.date] = { worked: s.worked, fireAt };
     };
     for (const s of shortDays) {
@@ -478,6 +536,7 @@ const replan = async (userId, forceFetch, clearedBefore) => {
       }
     }
     try { await AsyncStorage.setItem(SHORT_STATE_KEY(userId), JSON.stringify(nextShortState)); } catch (_) {}
+    if (clearedCount === clearedBefore) await writePhonePlan(userId, onThisPhone);
     // end
   } catch (e) {
     console.log('[ShiftReminders] refresh failed', e?.message);

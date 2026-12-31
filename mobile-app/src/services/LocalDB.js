@@ -168,7 +168,7 @@ export const initDB = async () => {
     // Column additions for existing tables (won't affect new installs)
     const migrations = [
       { table: 'attendance', cols: ['address', 'sync_status', 'is_offline'] },
-      { table: 'user_profile', cols: ['password', 'email', 'phone', 'emp_pkey', 'designation'] },
+      { table: 'user_profile', cols: ['password', 'email', 'phone', 'emp_pkey', 'designation', 'emp_company_id'] },
       { table: 'client_visits', cols: ['contact_number', 'contact_person', 'purpose', 'step_in_time', 'created_at', 'step_in_lat', 'step_in_lng', 'end_lat', 'end_lng', 'step_in_address', 'end_address', 'start_synced', 'step_in_synced', 'start_offline', 'step_in_offline', 'end_offline', 'end_synced'] },
       { table: 'leaves', cols: ['from_half', 'to_half', 'authorized_by', 'approved_by', 'contact_no', 'created_at'] },
       { table: 'attendance_reg', cols: ['actual_time', 'expected_time', 'reason', 'created_at'] }
@@ -322,8 +322,8 @@ export const updateUserProfileLocal = async (userId, data) => {
   const database = await initDB();
   try {
     await database.runAsync(
-      `UPDATE user_profile SET employee_name = ?, department = ?, designation = ?, email = ?, phone = ?, profile_pic = ?, date_of_birth = ?, joining_date = ? WHERE user_id = ?`,
-      [data.employee_name || '', data.department || '', data.designation || '', data.email || '', data.phone || '', data.profile_pic || '', data.date_of_birth || '', data.joining_date || '', userId]
+      `UPDATE user_profile SET employee_name = ?, department = ?, designation = ?, email = ?, phone = ?, profile_pic = ?, date_of_birth = ?, joining_date = ?, emp_company_id = COALESCE(?, emp_company_id) WHERE user_id = ?`,
+      [data.employee_name || '', data.department || '', data.designation || '', data.email || '', data.phone || '', data.profile_pic || '', data.date_of_birth || '', data.joining_date || '', data.emp_company_id ?? null, userId]
     );
   } catch (e) {
     console.error('[LocalDB] updateUserProfileLocal failed:', e);
@@ -514,15 +514,28 @@ export const getRegsLocal = async (userId) => {
 
 // ─── Notifications ────────────────────────────────────────────────────────────
 
+// notif.at: when it arrived (ms), when known; else now — edited by Bindhu 31-12-2026
 export const saveNotificationLocal = async (notif) => {
   const database = await initDB();
   const id = `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
   await database.runAsync(
     `INSERT INTO notifications (id, user_id, title, message, type, is_read, sync_status, created_at)
      VALUES (?, ?, ?, ?, ?, 0, 'SYNCED', ?)`,
-    [id, notif.userId, notif.title, notif.message, notif.type, new Date().toISOString()]
+    [id, notif.userId, notif.title, notif.message, notif.type, new Date(notif.at || Date.now()).toISOString()]
   );
   return id;
+};
+
+// Once per ref (type) and person, however many places save it at the same moment — added by Bindhu 31-12-2026
+export const saveNotificationOnce = async (notif) => {
+  const database = await initDB();
+  const id = `notif_${Date.now()}_${Math.floor(Math.random() * 1000000)}`;
+  await database.runAsync(
+    `INSERT INTO notifications (id, user_id, title, message, type, is_read, sync_status, created_at)
+     SELECT ?, ?, ?, ?, ?, 0, 'SYNCED', ?
+      WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE type = ? AND user_id = ?)`,
+    [id, notif.userId, notif.title, notif.message, notif.type, new Date(notif.at || Date.now()).toISOString(), notif.type, notif.userId]
+  );
 };
 
 export const getNotificationsLocal = async (userId) => {

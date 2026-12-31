@@ -1,8 +1,9 @@
 ﻿import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, StyleSheet, TouchableOpacity,
-  ActivityIndicator, Dimensions, FlatList, StatusBar, Modal, Pressable, Image
+  ActivityIndicator, Dimensions, FlatList, StatusBar, Pressable, Image
 } from 'react-native';
+import Modal from '../components/AppModal'; // closes by itself at sign-out
 import { Text, TextInput, iconColor, tintBg, tintBorder, iconOnTint } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';

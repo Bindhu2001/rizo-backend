@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, TouchableOpacity, StyleSheet, ActivityIndicator, StatusBar, Platform, Pressable, BackHandler } from 'react-native';
+import { useOpenKeyboard } from '../components/openKeyboard';
 import { Text, TextInput } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -36,9 +37,10 @@ const serverMessage = (e) => (e?.response
 
 // edited by Bindhu 15-12-2026 (issue 13): a field box — a tap anywhere in it opens the keyboard, not only on the
 // text line (field = the TextInput's ref)
-const FieldBox = ({ field, style, children }) => (
-  <Pressable accessible={false} onPress={() => field.current?.focus()} style={style}>{children}</Pressable>
-);
+const FieldBox = ({ field, style, children }) => {
+  const openKeyboard = useOpenKeyboard();
+  return <Pressable accessible={false} onPress={() => openKeyboard(field)} style={style}>{children}</Pressable>;
+};
 // end
 
 const ForgotPasswordScreen = ({ navigation, route }) => {

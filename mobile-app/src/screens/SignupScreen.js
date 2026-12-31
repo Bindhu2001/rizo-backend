@@ -2,8 +2,9 @@ import { useState, useEffect, useRef } from 'react';
 import {
   View, TouchableOpacity, StyleSheet,
   Platform,
-  FlatList, Modal, StatusBar, Image, ActivityIndicator, Switch, BackHandler,
+  FlatList, StatusBar, Image, ActivityIndicator, Switch, BackHandler,
 } from 'react-native';
+import Modal from '../components/AppModal'; // closes by itself at sign-out
 import { Text, TextInput, iconColor } from '../components/AppText';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import CustomAlert from '../components/CustomAlert';

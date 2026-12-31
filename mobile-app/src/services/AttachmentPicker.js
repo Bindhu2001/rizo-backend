@@ -1,4 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
+import { duringSheet } from './SystemSheet';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -30,13 +31,13 @@ export const pickPhotoAttachment = async (deps = {}) => {
 
   let result;
   try {
-    result = await picker.launchImageLibraryAsync({
+    result = await duringSheet(picker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: false,
       allowsMultipleSelection: false,
       quality: 1, // the original; it is converted and compressed below
       exif: false,
-    });
+    }));
   } catch (_) {
     return { error: { title: 'Photos Not Available', message: 'Could not open your photos. Please allow photo access for Rizo in Settings and try again.' } };
   }
@@ -60,7 +61,7 @@ export const takePhotoAttachment = async (deps = {}) => {
   }
   let result;
   try {
-    result = await picker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 1, exif: false });
+    result = await duringSheet(picker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 1, exif: false }));
   } catch (_) {
     return { error: { title: 'Camera Not Available', message: 'Could not open the camera. Please try Photo Library instead.' } };
   }

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, ActivityIndicator, Modal, Image, ScrollView, RefreshControl, Platform } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, ActivityIndicator, Image, ScrollView, RefreshControl, Platform } from 'react-native';
+import { duringSheet } from '../services/SystemSheet';
+import Modal from './AppModal'; // closes by itself at sign-out
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Package, FilePen, FileText, FileImage, File as FileIcon, Eye, Download, X,
@@ -151,7 +153,7 @@ const AssetsDocuments = ({ kind }) => {
   const share = async (uri, mimeType, title) => {
     try {
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType, UTI: mimeType === 'application/pdf' ? '.pdf' : undefined, dialogTitle: title });
+        await duringSheet(Sharing.shareAsync(uri, { mimeType, UTI: mimeType === 'application/pdf' ? '.pdf' : undefined, dialogTitle: title }));
       } else {
         showAlert('error', 'Error', 'Sharing/Downloading is not available on this device.');
       }

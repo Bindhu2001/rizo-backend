@@ -5,6 +5,8 @@ import {
   Image, ActivityIndicator, BackHandler, Switch, Linking,
   Platform, Pressable,
 } from 'react-native';
+import { duringSheet } from '../services/SystemSheet';
+import { useOpenKeyboard } from '../components/openKeyboard';
 import * as Sharing from 'expo-sharing';
 import { Text, TextInput, iconColor, tintBg } from '../components/AppText';
 import CustomAlert from '../components/CustomAlert';
@@ -197,6 +199,7 @@ const ProfileScreen = ({ navigation, route }) => {
   // edited by Bindhu 19-12-2026: starts with the latest details Home already fetched (services/EmployeeSync.js), not
   // the sign-in's copy, so the name / photo don't show the old one first and then change (user 2026-12-19)
   const [user, setUser] = useState(() => withLatestDetails(route?.params?.user));
+  const employeeId = String(user?.emp_company_id || '').trim() || user?.user_id;
   const rizoNew = useRizoNew(user?.user_id); // Assets & Documents: the server says (services/CompanyFeatures.js)
   // The profile photo path that failed to load → the placeholder instead of a blank circle
   const [failedPic, setFailedPic] = useState(null);
@@ -285,7 +288,7 @@ const ProfileScreen = ({ navigation, route }) => {
         const uri = await DocumentsApi.download(doc.id, `document_${doc.id}${ext ? `.${ext}` : ''}`);
         if (isImage) { setDocPreview({ uri, title }); return; }
         if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(uri, { mimeType: DOC_TYPES[ext], UTI: ext === 'pdf' ? '.pdf' : undefined, dialogTitle: title });
+          await duringSheet(Sharing.shareAsync(uri, { mimeType: DOC_TYPES[ext], UTI: ext === 'pdf' ? '.pdf' : undefined, dialogTitle: title }));
         } else {
           showAlert('error', 'Document', 'No app on this phone can open this file.');
         }
@@ -309,6 +312,7 @@ const ProfileScreen = ({ navigation, route }) => {
   const [showConfirmPwd, setShowConfirmPwd] = useState(false);
   const confirmPwdRef = useRef(null);
   const newPwdRef = useRef(null);
+  const openKeyboard = useOpenKeyboard();
   const [resetLoading, setResetLoading] = useState(false);
 
   useEffect(() => {
@@ -469,7 +473,7 @@ const ProfileScreen = ({ navigation, route }) => {
   // ── PERSONAL DETAILS ────────────────────────────────────────────────────────
   if (section === 'personal') {
     const d = personal || {};
-    const jobLine = [d.designation || user.designation, d.employee_id || user.user_id].filter((v) => !isBlank(v)).join('  ·  ');
+    const jobLine = [d.designation || user.designation, d.employee_id || employeeId].filter((v) => !isBlank(v)).join('  ·  ');
     return renderSectionView('Personal Details', (
       <>
         {/* Photo, name and ID on top, like a profile card */}
@@ -518,7 +522,7 @@ const ProfileScreen = ({ navigation, route }) => {
       <>
         <Group title="Employment">
           <Field icon={CalendarDays} tint="green" label="Joining Date" value={dash(dmy(c.joining_date || user.joining_date))} />
-          <Field icon={IdCard} tint="purple" label="Employee ID" value={dash(c.employee_id || user.user_id)} />
+          <Field icon={IdCard} tint="purple" label="Employee ID" value={dash(c.employee_id || employeeId)} />
           <Field icon={BadgeCheck} tint="blue" label="Employment Type" value={dash(c.employment_type)} />
           {/* Like the website: probation days only for a Probation hire, the end date only for a Contract one */}
           {c.employment_type === 'Probation' ? <Field icon={Hourglass} tint="amber" label="Probation Period (days)" value={dash(c.probation_days)} /> : null}
@@ -609,7 +613,7 @@ const ProfileScreen = ({ navigation, route }) => {
           onShare={async () => {
             if (!docPdf?.uri) return;
             try {
-              if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(docPdf.uri, { mimeType: 'application/pdf', UTI: '.pdf', dialogTitle: docPdf.title });
+              if (await Sharing.isAvailableAsync()) await duringSheet(Sharing.shareAsync(docPdf.uri, { mimeType: 'application/pdf', UTI: '.pdf', dialogTitle: docPdf.title }));
             } catch (_) {}
           }}
         />
@@ -699,7 +703,7 @@ const ProfileScreen = ({ navigation, route }) => {
           <View style={[s.fieldCard, { backgroundColor: theme.card, paddingVertical: moderateScale(20) }]}>
             <Text style={[s.pwdLabel, { color: theme.textMuted }]}>New Password *</Text>
             {/* edited by Bindhu 15-12-2026 (issue 13): a tap anywhere in the box opens the keyboard, not only on the text line */}
-            <Pressable accessible={false} onPress={() => newPwdRef.current?.focus()} style={[s.pwdInputWrap, { borderColor: theme.divider, backgroundColor: theme.bg }]}>
+            <Pressable accessible={false} onPress={() => openKeyboard(newPwdRef)} style={[s.pwdInputWrap, { borderColor: theme.divider, backgroundColor: theme.bg }]}>
               <Lock color={theme.textMuted} size={18} style={{ marginRight: 8 }} />
               <TextInput
                 ref={newPwdRef}
@@ -724,7 +728,7 @@ const ProfileScreen = ({ navigation, route }) => {
             </Pressable>
 
             <Text style={[s.pwdLabel, { color: theme.textMuted, marginTop: moderateScale(16) }]}>Confirm Password *</Text>
-            <Pressable accessible={false} onPress={() => confirmPwdRef.current?.focus()} style={[s.pwdInputWrap, { borderColor: theme.divider, backgroundColor: theme.bg }]}>
+            <Pressable accessible={false} onPress={() => openKeyboard(confirmPwdRef)} style={[s.pwdInputWrap, { borderColor: theme.divider, backgroundColor: theme.bg }]}>
               <Lock color={theme.textMuted} size={18} style={{ marginRight: 8 }} />
               <TextInput
                 ref={confirmPwdRef}
@@ -790,7 +794,8 @@ const ProfileScreen = ({ navigation, route }) => {
           </View>
           <View style={s.idRow}>
             <Text style={[s.idLabel, { color: theme.textLight }]}>Employee ID  </Text>
-            <Text style={[s.idVal, { color: theme.text }]}>{user.user_id}</Text>
+            {/* edited by Bindhu 31-12-2026: the company's own ID (emp_proff.emp_company_id); none set = the login ID */}
+            <Text style={[s.idVal, { color: theme.text }]}>{employeeId}</Text>
           </View>
           {user.joining_date ? (
             <View style={s.idRow}>

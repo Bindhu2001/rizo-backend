@@ -57,6 +57,7 @@ import * as SQLite from 'expo-sqlite';
 import NotificationManager from './src/services/NotificationManager';
 import { signOutApp, SigningOutCover } from './src/services/SignOut';
 import { startDeviceGuard, onDeviceReset, onUserAction, onPageOpened } from './src/services/DeviceGuard';
+import { onAppTouched } from './src/services/SystemSheet';
 import * as Notifications from 'expo-notifications';
 
 const Tab = createBottomTabNavigator();
@@ -367,7 +368,10 @@ function AppContent() {
   };
 
   useEffect(() => {
-    if (lastNotifResponse) openFromNotification(lastNotifResponse);
+    if (!lastNotifResponse) return;
+    // The tap that started the app: it has left the phone's notification bar, so it goes into the bell list from here
+    NotificationManager.recordPush(lastNotifResponse.notification);
+    openFromNotification(lastNotifResponse);
   }, [lastNotifResponse]);
 
   useEffect(() => {
@@ -474,7 +478,7 @@ function AppContent() {
   // edited by Bindhu 21-12-2026: every touch in the app (a tap, a swipe, on any page) asks whether this is still the
   // login's phone (services/DeviceGuard.js). Only listened to on its way down: the pages get every touch as before.
   const guarded = (
-    <View style={{ flex: 1, backgroundColor: theme.bg }} collapsable={false} onTouchStartCapture={onUserAction}>{content}</View>
+    <View style={{ flex: 1, backgroundColor: theme.bg }} collapsable={false} onTouchStartCapture={() => { onAppTouched(); onUserAction(); }}>{content}</View>
   );
 
   if (!isLargeScreen) return guarded;

@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { View, Image, Modal, TouchableOpacity, ActivityIndicator, StyleSheet, Linking, Platform } from 'react-native';
+import { View, Image, TouchableOpacity, ActivityIndicator, StyleSheet, Linking, Platform } from 'react-native';
+import { duringSheet } from '../services/SystemSheet';
+import Modal from './AppModal'; // closes by itself at sign-out
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -140,7 +142,7 @@ export const useAttachmentOpener = (onFail) => {
       if (isImageName(url)) { setPreview({ uri: fileUri, title: name, outside: null }); return; }
       const ext = ((String(url).split('?')[0].match(/\.([A-Za-z0-9]+)$/) || [])[1] || '').toLowerCase();
       if (!(await Sharing.isAvailableAsync())) { fail(); return; }
-      await Sharing.shareAsync(fileUri, { mimeType: SHARE_TYPES[ext], UTI: ext === 'pdf' ? '.pdf' : undefined, dialogTitle: name });
+      await duringSheet(Sharing.shareAsync(fileUri, { mimeType: SHARE_TYPES[ext], UTI: ext === 'pdf' ? '.pdf' : undefined, dialogTitle: name }));
     } catch (_) {
       fail();
     } finally {
@@ -150,7 +152,7 @@ export const useAttachmentOpener = (onFail) => {
   const sharePdf = async () => {
     if (!pdf?.uri) return;
     try {
-      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(pdf.uri, { mimeType: 'application/pdf', UTI: '.pdf', dialogTitle: pdf.title });
+      if (await Sharing.isAvailableAsync()) await duringSheet(Sharing.shareAsync(pdf.uri, { mimeType: 'application/pdf', UTI: '.pdf', dialogTitle: pdf.title }));
     } catch (_) {}
   };
   const viewer = (

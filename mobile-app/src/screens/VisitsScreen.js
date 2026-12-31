@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, StyleSheet, TouchableOpacity,
-  ActivityIndicator, Modal, Platform, Animated, RefreshControl
+  ActivityIndicator, Platform, Animated, RefreshControl
 } from 'react-native';
+import { useOpenKeyboard } from '../components/openKeyboard';
+import Modal from '../components/AppModal'; // closes by itself at sign-out
 import { Text, TextInput, tintBg, tintBorder, iconOnTint } from '../components/AppText';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import CustomAlert from '../components/CustomAlert';
@@ -573,10 +575,11 @@ const cm = StyleSheet.create({
 const FloatInput = ({ label, value, onChangeText, keyboardType, multiline, maxLength, autoCapitalize, editable = true }) => {
   const theme = useTheme();
   const inputRef = useRef(null);
+  const openKeyboard = useOpenKeyboard();
   return (
   <TouchableOpacity
     activeOpacity={1}
-    onPress={() => { if (editable) inputRef.current?.focus(); }}
+    onPress={() => { if (editable) openKeyboard(inputRef); }}
     style={[fi.wrap, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg }, !editable && fi.locked]}
   >
     <Text style={[fi.label, { color: theme.textMuted }]}>{label}</Text>

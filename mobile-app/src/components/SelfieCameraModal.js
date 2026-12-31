@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Modal, TouchableOpacity, StyleSheet, ActivityIndicator, Linking } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, ActivityIndicator, Linking } from 'react-native';
+import Modal from './AppModal'; // closes by itself at sign-out
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Camera, X } from 'lucide-react-native';

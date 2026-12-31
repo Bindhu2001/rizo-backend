@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Modal, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import Modal from './AppModal'; // closes by itself at sign-out
 import { Text, PURPLE_SOFT_DARK } from './AppText';
 import { MapPin, Shield } from 'lucide-react-native';
 import { useTheme } from './ThemeContext';
