@@ -6,9 +6,12 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Plus, Pencil, Trash2, X, Calendar, ChevronDown, Check, Paperclip } from 'lucide-react-native';
 import FileThumbnail from './FileThumbnail';
+import PdfViewerModal from './PdfViewerModal';
+import { duringSheet } from '../services/SystemSheet';
 import AttachmentSourceSheet from './AttachmentSourceSheet';
 import { moderateScale } from './Theme';
 import { useTheme } from './ThemeContext';
@@ -57,7 +60,8 @@ const cleanNumber = (v, type) => {
 };
 
 // `check` returns the problem with a filled-in form, or ''. Date fields: `past` stops at today,
-// `after` can't be before that field, and a date without `required` can be cleared.
+// `after` can't be before that field (it waits until that one is picked, and is cleared when that one
+// moves past it), and a date without `required` can be cleared.
 const SECTIONS = [
   {
     key: 'education', title: 'Education', add: 'Add Education',
@@ -132,10 +136,10 @@ const SECTIONS = [
   },
 ];
 
-/** A file as a data address the server can store; null (after an alert) when it's too big. */
-async function fileRow(uri, name, mime, size, showAlert) {
+/** A file as a data address the server can store; null (after telling the person) when it's too big. */
+async function fileRow(uri, name, mime, size, tell) {
   const tooBig = () => {
-    showAlert('warning', 'File Too Large', 'Please choose a photo or PDF up to 5 MB.');
+    tell('This file is larger than 5 MB. Please choose a photo or PDF up to 5 MB.');
     return null;
   };
   if (size && size > MAX_FILE_BYTES) return tooBig();
@@ -145,10 +149,12 @@ async function fileRow(uri, name, mime, size, showAlert) {
 }
 
 /** Every date is picked from a calendar: nothing is typed. */
-function DateField({ field, form, value, onChange, theme }) {
+function DateField({ field, afterLabel, form, value, onChange, theme }) {
   const [open, setOpen] = useState(false);
   const earliest = field.after && form[field.after] ? toDate(form[field.after]) : undefined;
   const latest = field.past ? new Date() : undefined;
+  const locked = !!field.after && !form[field.after];
+  const lockedHint = `Select ${afterLabel} date first`;
   const pick = (event, date) => {
     setOpen(false);
     if (event.type === 'set' && date) onChange(isoOf(date));
@@ -156,9 +162,9 @@ function DateField({ field, form, value, onChange, theme }) {
   return (
     <>
       <View style={[styles.dateBox, { backgroundColor: theme.inputBg, borderColor: open ? PURPLE : theme.inputBorder }]}>
-        <TouchableOpacity style={styles.dateMain} onPress={() => { Keyboard.dismiss(); setOpen((v) => !v); }} accessibilityRole="button" accessibilityLabel={`${field.label}: ${value ? prettyDate(value) : 'select date'}`}>
+        <TouchableOpacity style={styles.dateMain} disabled={locked} onPress={() => { Keyboard.dismiss(); setOpen((v) => !v); }} accessibilityRole="button" accessibilityLabel={`${field.label}: ${value ? prettyDate(value) : locked ? lockedHint : 'select date'}`}>
           <Calendar color={theme.textMuted} size={16} />
-          <Text style={{ color: value ? theme.text : theme.textMuted, fontSize: moderateScale(14) }}>{value ? prettyDate(value) : 'Select date'}</Text>
+          <Text style={{ color: value ? theme.text : theme.textMuted, fontSize: moderateScale(14) }}>{value ? prettyDate(value) : locked ? lockedHint : 'Select date'}</Text>
         </TouchableOpacity>
         {!!value && !field.required && (
           <TouchableOpacity onPress={() => onChange('')} hitSlop={HIT} style={styles.dateClear} accessibilityLabel={`Clear ${field.label}`}>
@@ -166,7 +172,9 @@ function DateField({ field, form, value, onChange, theme }) {
           </TouchableOpacity>
         )}
       </View>
-      {open && (
+      {/* A scan can fill this date while the earlier one is still empty */}
+      {locked && !!value && <Text style={{ color: theme.textMuted, fontSize: moderateScale(12), marginTop: 4 }}>{lockedHint}</Text>}
+      {open && !locked && (
         <DateTimePicker
           value={value ? toDate(value) : (earliest || new Date())}
           mode="date"
@@ -190,14 +198,16 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
   const insets = useSafeAreaInsets();
   const [editing, setEditing] = useState(null); // { section, index (null = new), form }
   const [formError, setFormError] = useState('');
+  const [fileError, setFileError] = useState(''); // why a file was not attached; shown at the Add file button
   const [reading, setReading] = useState(false);
   const [sourceSheet, setSourceSheet] = useState(false); // the Add file chooser (Take Photo / Photo Library / Choose File)
   const [openChoice, setOpenChoice] = useState(null);
+  const [pdf, setPdf] = useState(null); // the attached PDF being viewed: { uri, name }
   const section = SECTIONS.find((s) => s.key === editing?.section);
   // The attached document photo being read (Rizo-new companies (the server decides: $doCompanyCodes)): its empty boxes are filled, the person checks them
   const [docRead, setDocRead] = useState(null);
   const readSeq = useRef(0);
-  const stopReading = () => { readSeq.current += 1; setDocRead(null); };
+  const stopReading = () => { readSeq.current += 1; setDocRead(null); setFileError(''); };
   const closeForm = () => { stopReading(); setEditing(null); };
   // Photos already scanned on the earlier steps and not added here yet
   const waiting = scanned.filter((d) => !value.documents.some((row) => row.scanId === d.id));
@@ -217,6 +227,9 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
     setFormError('');
     setEditing((e) => {
       const form = { ...e.form, [key]: v };
+      // A start date moved past the end date: the old end date no longer fits, so it is picked again.
+      const end = SECTIONS.find((s) => s.key === e.section)?.fields.find((x) => x.after === key);
+      if (end && v && form[end.key] && form[end.key] < v) form[end.key] = '';
       // Each document type has its own number format.
       if (key === 'document_type' && v !== e.form.document_type) form.document_number = '';
       // Their own document or family row: the name is the one they signed up with.
@@ -228,7 +241,7 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
   const addScanned = async (doc) => {
     if (value.documents.length >= MAX_ROWS) { showAlert('warning', 'Limit Reached', `You can add up to ${MAX_ROWS} here.`); return; }
     try {
-      const file = await fileRow(doc.file.uri, doc.file.name, doc.file.mimeType, doc.file.size, showAlert);
+      const file = await fileRow(doc.file.uri, doc.file.name, doc.file.mimeType, doc.file.size, (m) => showAlert('warning', 'File Too Large', m));
       if (!file) return;
       stopReading();
       setFormError('');
@@ -281,6 +294,7 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
   };
 
   const attach = async (load) => {
+    setFileError('');
     setReading(true);
     try {
       const file = await load();
@@ -289,30 +303,36 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
         if (editing?.section === 'documents') readDocument(file);
       }
     } catch (e) {
-      setFormError('This file could not be read. Please try another.');
+      setFileError('This file could not be read. Please try another.');
     } finally {
       setReading(false);
     }
   };
   // iOS won't open the camera / Photos / Files while the chooser sheet is still closing
   const afterSourceSheet = (pick) => { setSourceSheet(false); setTimeout(pick, Platform.OS === 'ios' ? 450 : 0); };
+  // Too big is said inside the form: an iPhone can't show the page's alert while this form (a Modal) is open
   const pickPhoto = (useCamera) => attach(async () => {
     const { status } = useCamera
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') { setFormError('Camera or gallery access is required.'); return null; }
+    if (status !== 'granted') { setFileError('Camera or gallery access is required.'); return null; }
     const opts = { quality: 0.7 };
     const result = useCamera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
     if (result.canceled) return null;
     const asset = result.assets[0];
-    return fileRow(asset.uri, asset.fileName || 'photo.jpg', asset.mimeType || 'image/jpeg', asset.fileSize, showAlert);
+    return fileRow(asset.uri, asset.fileName || 'photo.jpg', asset.mimeType || 'image/jpeg', asset.fileSize, setFileError);
   });
   const pickPdf = () => attach(async () => {
     const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true });
     if (result.canceled) return null;
     const asset = result.assets[0];
-    return fileRow(asset.uri, asset.name, 'application/pdf', asset.size, showAlert);
+    return fileRow(asset.uri, asset.name, 'application/pdf', asset.size, setFileError);
   });
+  const sharePdf = async () => {
+    try {
+      if (await Sharing.isAvailableAsync()) await duringSheet(Sharing.shareAsync(pdf.uri, { mimeType: 'application/pdf', UTI: '.pdf', dialogTitle: pdf.name }));
+    } catch (_) { /* the share sheet could not open; the PDF stays on screen */ }
+  };
 
   const renderField = (field) => {
     const form = editing.form;
@@ -331,7 +351,7 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
       <View key={field.key} style={styles.field}>
         <Text style={[styles.label, { color: theme.textMuted }]}>{field.label}{field.required ? ' *' : ''}</Text>
         {field.type === 'date' && (
-          <DateField field={field} form={form} value={v} onChange={(d) => setField(field.key, d)} theme={theme} />
+          <DateField field={field} afterLabel={section.fields.find((x) => x.key === field.after)?.label} form={form} value={v} onChange={(d) => setField(field.key, d)} theme={theme} />
         )}
         {field.type === 'choice' && (
           <>
@@ -361,22 +381,24 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
           <>
             {/* "Add file" opens the same chooser as Leave request (Take Photo / Photo Library / Choose File, an icon
                 and a note on each) instead of the plain Camera / Gallery / PDF buttons (edited by Bindhu 18-12-2026) */}
+            {!!fileError && <Text style={[styles.error, { marginBottom: 0 }]}>{fileError}</Text>}
             <View style={styles.chips}>
               {!v?.name && (
                 <TouchableOpacity onPress={() => setSourceSheet(true)} disabled={reading} style={[styles.addFile, reading && { opacity: 0.5 }]} accessibilityLabel="Add file">
                   <Paperclip color={iconColor(PURPLE, theme)} size={14} />
-                  <Text style={[styles.addFileText, { color: iconColor(PURPLE, theme) }]}> Add file  (JPG, JPEG, PDF)</Text>
+                  <Text style={[styles.addFileText, { color: iconColor(PURPLE, theme) }]}> Add file  (JPG, JPEG, PDF, up to 5 MB)</Text>
                 </TouchableOpacity>
               )}
               {reading && <ActivityIndicator size="small" color={iconColor(PURPLE, theme)} />}
             </View>
             {/* The attached document as on the Leave / Expense form: a photo as a small picture (tap for full size,
-                to check it is readable), a PDF as the red file icon; the red ✕ removes it */}
+                to check it is readable), a PDF as the red file icon (tap to open it); the red ✕ removes it */}
             {!!v?.name && (
               <View style={styles.fileName}>
                 <FileThumbnail
                   file={{ uri: v.uri, name: v.name, mimeType: v.mime }}
                   onRemove={() => { stopReading(); setField('file', ''); }}
+                  onOpenPdf={() => { Keyboard.dismiss(); setPdf({ uri: v.uri, name: v.name }); }}
                 />
               </View>
             )}
@@ -465,6 +487,7 @@ export default function SignupExtraDetails({ value, onChange, showAlert, selfNam
           onFiles={() => afterSourceSheet(pickPdf)}
           onClose={() => setSourceSheet(false)}
         />
+        <PdfViewerModal visible={!!pdf} uri={pdf?.uri} title={pdf?.name || ''} onClose={() => setPdf(null)} onShare={sharePdf} />
       </Modal>
     </View>
   );

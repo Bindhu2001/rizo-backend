@@ -9,28 +9,30 @@ import { useTheme } from './ThemeContext';
 
 // An attached file on the Leave / Expense form, before it is sent: a photo shows as a small picture of itself
 // (tap it to see it full-size and check it is readable), a PDF as the red file icon. The red ✕ removes it.
+// onOpenPdf (optional): a tap on the PDF icon calls it, for a form that shows the PDF (sign-up's documents).
 // file: { uri, name, mimeType } as DocumentPicker / services/AttachmentPicker.js give it.
 
 const isPdfFile = (file) => file?.mimeType === 'application/pdf' || /\.pdf$/i.test(file?.name || '');
 const isImageFile = (file) => !isPdfFile(file) && !!file?.uri
   && (/^image\//.test(file?.mimeType || '') || /\.(jpe?g|png|heic|heif|webp)$/i.test(file?.name || ''));
 
-const FileThumbnail = ({ file, onRemove }) => {
+const FileThumbnail = ({ file, onRemove, onOpenPdf }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
   const [broken, setBroken] = useState(false); // the picture could not be shown: fall back to the file type
   const isPDF = isPdfFile(file);
   const showImage = isImageFile(file) && !broken;
+  const canOpenPdf = isPDF && !!onOpenPdf;
   const ext = (file?.name || '').split('.').pop()?.toUpperCase() || 'IMG';
 
   return (
     <View style={s.wrap}>
       <TouchableOpacity
         activeOpacity={0.8}
-        disabled={!showImage}
-        onPress={() => setOpen(true)}
-        accessibilityLabel={showImage ? `Preview ${file.name || 'photo'}` : file?.name}
+        disabled={!showImage && !canOpenPdf}
+        onPress={() => (canOpenPdf ? onOpenPdf() : setOpen(true))}
+        accessibilityLabel={showImage || canOpenPdf ? `Preview ${file.name || (isPDF ? 'PDF' : 'photo')}` : file?.name}
         style={[s.thumb, { backgroundColor: isPDF ? '#FEE2E2' : theme.cardSoft, borderColor: theme.border }]}
       >
         {isPDF ? <FileText color="#DC2626" size={22} />
